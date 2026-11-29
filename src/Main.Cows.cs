@@ -96,6 +96,8 @@ public partial class Main
 			float want = Math.Clamp(1 - m.Near / (float)CrowdedAt, 0, 1);
 			m.Room = m.Room < 0 ? want : m.Room + (want - m.Room) * 0.05f;
 		}
+		// (Beta 0.1.6.3) totality: it stands still, as the other animals do (Main.Animals.cs); its timers keep running
+		if (Settled(m)) { m.Walking = false; if (m.Mate != null) m.MateFor -= dt; return true; }
 		ShelterUpdate(m, dt);   // (Beta 0.1.6.2: called to shelter from the weather? See Main.Shelter.cs)
 		// grazing: head down for a moment, then the grass is eaten
 		if (m.Grazing > 0)

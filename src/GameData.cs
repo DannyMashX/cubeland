@@ -43,6 +43,8 @@ public sealed class NumbersData
 	public float[] ARMOR_SHARE;
 	public ClockNumbers CLOCK;       // (Beta 0.1.6.1)
 	public WeatherNumbers WEATHER;
+	public SkyEventNumbers SKYEVENTS;   // (Beta 0.1.6.3)
+	public CloudNumbers CLOUDS;          // (Beta 0.1.6.3) Earthlike's clouds
 }
 // the day and the calendar (Beta 0.1.6.1): see data/numbers.json's _notes
 public sealed class ClockNumbers
@@ -59,6 +61,27 @@ public sealed class WeatherNumbers
 	public int[] drift, wetAt, cloudAt, daySwing, dawnFog, hills;
 	public WeatherSlow slow; public double slowEase, dim, grey; public WeatherView view;
 }
+// (Beta 0.1.6.3) sky events: eclipses, the blood moon night, the big moon, meteor showers, auroras (see Sky.Events.cs)
+public sealed class SkyEventNumbers
+{
+	public int solarTotal, solarPartial, solarSpan, solarTotality, lunarTotal, lunarPartial, lunarSpan, lunarTotality, bloodSpawn, meteorChance, auroraNights;
+	public double eclipseDark, bigLight, meteorLife, auroraLat, auroraFull;
+}
+// (Beta 0.1.6.3) Earthlike's clouds (see Clouds.cs and numbers.json's note)
+public sealed class CloudNumbers
+{
+	public int reach, fade, inside, lowRamp; public int[] heapDay;
+	public CloudHeaps heaps; public CloudLayer deck, rain; public CloudBlizzard blizzard; public CloudStorm storm; public CloudLift lift; public CloudCap cap; public CloudFog fog; public CloudPuff puff;
+}
+public sealed class CloudHeaps { public int near, cover, ramp; public int[] dry, @base, thick; }
+public sealed class CloudLayer { public int ground, ramp; public int[] cover, @base, thick; }
+public sealed class CloudBlizzard { public int ground; public int[] @base; }
+public sealed class CloudStorm { public int ramp; public int[] top; }
+public sealed class CloudLift { public int reach, max, cover, coverMax, @base, floor; public double still; }
+public sealed class CloudCap { public int humid, min, near, clearNear, below, above; public int[] cover; }
+public sealed class CloudFog { public int below, above, cover; }
+public sealed class CloudPuff { public int crown, under; public int[] floor, size, bump; public CloudPuffStorm storm; }
+public sealed class CloudPuffStorm { public int lattice, peak, deck, edge; public int[] ramp, bump; }   // (Beta 0.1.6.3, cloud draft 3b)   // (Beta 0.1.6.3, cloud draft 3)
 public sealed class WeatherSlow { public double sandstorm, blizzard; }
 public sealed class WeatherView { public int[] fog, sand; public int blizzard; }
 // (Beta 0.1.6.2) mobs.json WEATHER: sheltering (R on the 0-1024 scale; who: most / storms / worst)

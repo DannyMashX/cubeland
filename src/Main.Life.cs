@@ -73,7 +73,7 @@ public partial class Main
 	float LightHere()
 	{
 		int x = (int)MathF.Floor(player.Pos.X), y = (int)MathF.Floor(player.Pos.Y + 1.5f), z = (int)MathF.Floor(player.Pos.Z);
-		return Math.Max(sky.SkyDay * world.SkyExposure(x, y, z, null), World.LightCurve(world.LightAt(x, y, z)));
+		return Math.Max(sky.PlainDay * world.SkyExposure(x, y, z, null), World.LightCurve(world.LightAt(x, y, z)));
 	}
 	void UpdateHealth(float dt)
 	{

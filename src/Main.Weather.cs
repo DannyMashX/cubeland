@@ -28,7 +28,7 @@ public partial class Main
 			weatherArgDone = true;
 			if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--weather=")) is { } wa) ForceWeather(wa[10..]);
 		}
-		var p = player.Pos; Here = w.Now(p.X, p.Z, sky.Clock);
+		var p = player.Pos; Here = w.Now(p.X, p.Z, sky.Clock); sky.ClearHere = Here.Kind == Weather.Clear;   // (Beta 0.1.6.3: auroras want a clear sky)
 		if ((indoorsTimer -= dt) <= 0) { indoorsTimer = 0.25f; indoorsTarget = IndoorsAt(p); }
 		indoors = Mathf.MoveToward(indoors, indoorsTarget, dt);
 		player.StormSlow = StormSlow(Here) * (1 - indoors);

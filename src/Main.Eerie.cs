@@ -92,7 +92,7 @@ public partial class Main
 	int stepsLeft; float stepIn, stepsYaw;
 	bool StartSteps()
 	{
-		if (!Alone || stepsLeft > 0 || !(sky.SkyDay < 0.3f || camSky < 0.35f) || player.Flying || InWaterNow) return false;
+		if (!Alone || stepsLeft > 0 || !(sky.PlainDay < 0.3f || camSky < 0.35f) || player.Flying || InWaterNow) return false;
 		stepsLeft = 6 + rnd.Next(5); stepIn = 0.4f; stepsYaw = player.Yaw;
 		return true;
 	}

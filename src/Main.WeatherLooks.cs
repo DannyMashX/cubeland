@@ -23,6 +23,7 @@ public partial class Main
 	long boltMinute = long.MinValue;
 	readonly List<(double at, float x, float z, float dist, int seed)> boltsDue = new();
 	readonly List<(float at, float dist)> thunderDue = new();
+	CloudsLook clouds3d;   // (Beta 0.1.6.3: Earthlike's 3D clouds)
 	string WeatherSetting => settings?.Weather is "simple" or "off" ? settings.Weather : "full";
 
 	void WeatherLooks(float dt)
@@ -32,6 +33,11 @@ public partial class Main
 		look.World = world; look.Simple = WeatherSetting == "simple";
 		weatherSecs += dt;
 		var r = Here; float s = r.R / 1024f;
+		// (Beta 0.1.6.3) Earthlike worlds with Weather Full: the 3D clouds instead of today's flat ones
+		bool want3d = !off && WeatherSetting == "full" && world.Lazy && world.Plan != null;
+		if (want3d && (clouds3d == null || clouds3d.Weather != w)) { clouds3d?.QueueFree(); clouds3d = new CloudsLook(w, world.Plan); AddChild(clouds3d); }
+		if (clouds3d != null) clouds3d.Visible = want3d;
+		sky.FlatClouds = !want3d;
 		// what it should look like here now
 		float tRain = 0, tSnow = 0, tSand = 0, tCover = 0.42f, tShade = 1, tDim = 0, tClose = 0, tWind = 0, view = RenderBlocks; var tFog = lkFog;
 		if (!off) switch (r.Kind)
@@ -48,6 +54,14 @@ public partial class Main
 				tSand = Math.Max(0.05f, s); tWind = 0.6f + 0.4f * s; tFog = new Vector3(0.85f, 0.62f, 0.38f);
 				view = WN.view.sand[0] - (float)Weather.FDiv((long)(WN.view.sand[0] - WN.view.sand[1]) * r.R, 1024); break;
 		}
+		if (want3d)
+		{   // (Beta 0.1.6.3) inside a cloud the view closes in; Earthlike's valley fog only while you're below its top
+			var eye = cam.GlobalPosition; long S = (long)Math.Floor(sky.Clock); var (qx, qz) = CloudsLook.ColumnAt(eye.X, eye.Z, S);
+			var c = clouds3d.Here.Column(qx, qz, S); float ey = eye.Y - world.Plan.Room;
+			if (r.Kind == Weather.Fog) view = RenderBlocks + (view - RenderBlocks) * Math.Clamp((c.LT - ey) / 4f, 0, 1);
+			if (c.Yt != -1 && ey >= c.Yb && ey < c.Yt || r.Kind != Weather.Fog && c.Lyt != -1 && ey >= c.Lyb && ey < c.Lyt)
+			{ view = Math.Min(view, Nums.N.CLOUDS.inside); tFog = new Vector3(0.8f, 0.82f, 0.85f); }
+		}
 		view = Math.Min(view, RenderBlocks);
 		view += (RenderBlocks - view) * indoors;   // (indoors: the normal view again)
 		tClose = 1 - view / RenderBlocks;
@@ -61,8 +75,9 @@ public partial class Main
 		if (off) look.Clear(); else look.Tick(dt, cam.GlobalPosition);
 		// the clouds and the sky
 		// (fog, sand and blizzards also hide the clouds, sun, moon and stars as much as they close the view)
+		if (want3d) clouds3d.Tick(sky.Clock, cam.GlobalPosition, sky.CloudTint, 0.88f * (1 - lkClose));
 		sky.CloudCover = lkCover; sky.CloudShade = lkShade; sky.CloudFade = lkClose; sky.Hide = Math.Max(Math.Clamp((lkCover - 0.8f) / 0.2f, 0, 1), lkClose);
-		float grey = (float)WN.grey * Math.Max(0, (lkCover - 0.42f) / 0.58f), day = sky.SkyDay;
+		float grey = (float)WN.grey * Math.Max(0, (lkCover - 0.42f) / 0.58f), day = sky.LookDay;
 		var now = sky.Now.Lerp(new Color(0.52f, 0.54f, 0.57f) * day, grey);
 		float light = Math.Max(0.06f, day);
 		now = now.Lerp(new Color(lkFog.X * light, lkFog.Y * light, lkFog.Z * light), lkClose);   // (fog: the sky goes the fog's colour)
@@ -110,7 +125,13 @@ public partial class Main
 			if (b.at < sky.Clock - 1.5 || off) continue;   // (one already gone by)
 			// re-measured now (you may have moved), the flash fainter far off
 			float d = MathF.Sqrt((b.x - p.X) * (b.x - p.X) + (b.z - p.Z) * (b.z - p.Z));
-			look.Strike(b.x, b.z, Sky.CloudY0, b.seed);
+			float topY = Sky.CloudY0;
+			if (clouds3d != null && clouds3d.Visible)
+			{   // (Beta 0.1.6.3) Earthlike: from the main layer's base over the bolt
+				long S = (long)Math.Floor(sky.Clock); var (qx, qz) = CloudsLook.ColumnAt(b.x, b.z, S);
+				topY = world.Plan.Room + clouds3d.Here.Column(qx, qz, S).B;
+			}
+			look.Strike(b.x, b.z, topY, b.seed);
 			flashT = 0; flashK = Math.Clamp(1 - d / (range * 1.4f), 0.3f, 1) * (1 - 0.6f * indoors);
 			thunderDue.Add((weatherSecs + d / 340, d));
 		}

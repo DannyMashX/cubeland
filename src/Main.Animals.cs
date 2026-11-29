@@ -175,6 +175,9 @@ public partial class Main
 		if (m.Baby > 0 && (m.Baby -= dt) <= 0) { m.Baby = 0; m.Health = m.T.Health; SetVariant(m, 0); }
 		if (m.Milky > 0) m.Milky = Math.Max(0, m.Milky - dt);
 		if (m.EggIn > 0 && (m.EggIn -= dt) <= 0) { m.EggIn = 0; LayEgg(m); }
+		// (Beta 0.1.6.3) totality: it stands still (no wandering, foraging, scratching, leaf search, keeping to the water, following
+		// food, mate walks, following its mother, shelter walks or hunting; the timers above keep running, and so does the mate one)
+		if (Settled(m)) { m.Walking = false; if (m.Mate != null) m.MateFor -= dt; return true; }
 		int bx = (int)MathF.Floor(m.X), by = (int)MathF.Floor(m.Y), bz = (int)MathF.Floor(m.Z);
 		// the animals' own work, on their own timers
 		if (m.Type == "chicken" && grown) ChickenWork(m, dt, bx, by, bz);

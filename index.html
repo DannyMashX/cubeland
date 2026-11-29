@@ -605,7 +605,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- the ?v= number changes with every update (publish-update.ps1 sets it), so browsers fetch the new textures instead of an old saved copy -->
 <!-- (textures.js also holds the shared data files, data/*.json, as window.GAME_DATA: see build-textures.ps1) -->
-<script src="textures.js?v=beta-0.1.6.2"></script>
+<script src="textures.js?v=beta-0.1.6.3"></script>
 <!-- Earthlike worlds: the plan and the land drawing (the desktop version's C#, translated), run in a Worker (see Earthlike worlds) -->
 <script type="text/plain" id="earth-src">
 // (made by cs2js.py from the desktop plan code: do not edit by hand; fixes go in the translator or the overrides)
@@ -6059,7 +6059,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 // the very first were 26.11.14_1, _2, _3).
 // publish-update.bat sets this for you each time you publish (don't edit it by hand).
 // Every published version stays playable in versions/<folder>/ (see versions.html).
-const GAME_VERSION = 'Beta 0.1.6.2';
+const GAME_VERSION = 'Beta 0.1.6.3';
 // compare two versions: negative if a is older than b, 0 if the same, positive if a is newer.
 // The old date versions come first, then Alpha, then Beta, then any other name; within those, by the numbers.
 function compareVersions(a, b) {
@@ -6909,8 +6909,23 @@ function earthWeatherCells(P, world, size) {
   }
   return out;
 }
+// (Beta 0.1.6.3) the clouds' ground of each weather cell, made in the Worker with the plan (clouds rules section 1): EL, its middle's
+// height above the sea; ELMAX, the highest ground of a 4 x 4 sample (GroundAt, before rivers cut in); UP, how far the year's wind
+// climbs to it over lift.reach blocks (above 0 a windward slope, below 0 the lee), clamped to lift.max
+function earthCloudCells(P, world, size, L) {
+  const n = Math.ceil(world / size), out = new Int32Array(n * n * 3), rnd = v => Math.floor(v + 0.5), cl = v => Math.max(0, Math.min(world - 1, v));
+  for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) {
+    const bx = size * cx + size / 2, bz = size * cz + size / 2, EL = rnd(P.At(P.Elev, bx, bz));
+    let top = -1e9;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) top = Math.max(top, P.GroundAt(cl(size * cx + 4 + 8 * i), cl(size * cz + 4 + 8 * j)) - P.Room);
+    const w = P.WindAt(bx, bz, 0), l = Math.sqrt(w[0] * w[0] + w[1] * w[1]);
+    const EU = l < L.still ? EL : rnd(P.At(P.Elev, bx - rnd(L.reach * w[0] / l), bz - rnd(L.reach * w[1] / l)));
+    out.set([EL, top, Math.max(-L.max, Math.min(L.max, EL - EU))], (cz * n + cx) * 3);
+  }
+  return out;
+}
 function earthPlanIn(m) {
-  earthPlan = { biome: m.biome, cell: m.cell, n: m.n, stairs: m.stairs, wx: m.wx, wind: m.wind };
+  earthPlan = { biome: m.biome, cell: m.cell, n: m.n, stairs: m.stairs, wx: m.wx, wind: m.wind, cg: m.cg };
   for (const st of m.stairs || []) if (st) stairSpots.push({ x: st[0], y: st[1], z: st[2], dir: st[3], n: st[4], mat: st[5], placed: true, plan: true });
 }
 // a column grown: its staircases' steps (the ones its changes haven't touched) get their stairs shape
@@ -8746,7 +8761,7 @@ function weatherCell(cx, cz, M) {
   const plane = k => { const V = (a, b) => H10(a + 7919 * k, b, 7301); return lerpW(lerpW(V(lx, lz), V(lx + 1, lz), wx), lerpW(V(lx, lz + 1), V(lx + 1, lz + 1), wx), wz); };
   const W = fdiv(5 * Nt + 3 * lerpW(plane(ks), plane(ks + 1), wS), 8);
   // the kind, in order
-  const WET = tableAt(WEATHER.wetAt, P), CLOUD = tableAt(WEATHER.cloudAt, P), out = { kind: 0, R: 0, W, P, s, Tn };
+  const WET = tableAt(WEATHER.wetAt, P), CLOUD = tableAt(WEATHER.cloudAt, P), out = { kind: 0, R: 0, W, P, s, Tn, i, cloudAt: CLOUD };
   if (W > WET) {
     out.R = fdiv((W - WET) * 1024, 1024 - WET);
     if (Tn < WEATHER.snowBelow) out.kind = out.R >= WEATHER.blizzardR && H10(kf, 1, 7303) >= WEATHER.windyAt ? WK.BLIZZARD : WK.SNOW;
@@ -8773,6 +8788,144 @@ function boltsAt(M, at = weatherAt) {   // (at: the weather to read; the looks p
   }
   return out;
 }
+// ===================== Earthlike's clouds (Beta 0.1.6.3) =====================
+// Blocky 3D clouds at real heights, shaped by the land and the weather (the user's W7), in Earthlike worlds only: every other world
+// type keeps today's flat clouds. A pure function of the seed, the clock and the place (clouds rules, the same in the desktop
+// version): nothing is saved, nothing goes over multiplayer. Heights are "shown" (blocks above the sea); covers 0-1024.
+const CLOUDS = NUMBERS.CLOUDS;
+const WET_KINDS = [WK.RAIN, WK.SNOW, WK.THUNDER, WK.BLIZZARD];
+// the field of cell (cx, cz) in minute M: [B, T, C, K, LB, LT, LC]: the main layer's base, top, cover and ramp (how fast a column's
+// top rises from a cloud's edge: small for flat decks, big for domes), and the low layer's (valley fog or a summit cap)
+function cloudField(cx, cz, M) {
+  const g = earthPlan && earthPlan.cg, cells = weatherCells();
+  if (!g || !cells) return [0, 4, 0, 1, 0, 4, 0];
+  const nx = weatherCols(), nz = weatherRows();
+  cx = Math.max(0, Math.min(nx - 1, cx)); cz = Math.max(0, Math.min(nz - 1, cz));
+  const o = cz * nx + cx, EL = g[3 * o], ELMAX = g[3 * o + 1], UP = g[3 * o + 2], HU = cells[6 * o + 4], dry = 1024 - HU, G = Math.max(EL, 0);
+  const w = weatherCellAt(cx, cz, M), kind = w.kind, R = w.R, Q = CLOUDS;   // (the test hook's weather when it's set: never in the test lines)
+  let B, T, C, K;
+  if (kind === WK.CLOUDY) {   // the deck, partway up the ranges
+    const D = Q.deck; C = D.cover[0] + fdiv(D.cover[1] * R, 1024);
+    B = Math.max(G + D.ground, D.base[0] + fdiv(D.base[1] * dry, 1024)); T = B + D.thick[0] + fdiv(D.thick[1] * R, 1024); K = D.ramp;
+  } else if (WET_KINDS.includes(kind)) {   // the rain layer; blizzards lower; storm towers
+    const D = Q.rain, Z = kind === WK.BLIZZARD ? Q.blizzard : D; C = D.cover[0] + fdiv(D.cover[1] * R, 1024);
+    B = Math.max(G + Z.ground, Z.base[0] + fdiv(Z.base[1] * dry, 1024));
+    if (kind === WK.THUNDER) { T = Q.storm.top[0] + fdiv(Q.storm.top[1] * R, 1024); K = Q.storm.ramp; }
+    else { T = B + D.thick[0] + fdiv(D.thick[1] * R, 1024); K = D.ramp; }
+  } else {   // clear, fog or sand: fair-weather heaps, more as the air nears cloudy, and through the day
+    const D = Q.heaps, t = Math.max(0, Math.min(D.near, w.W - w.cloudAt + D.near));
+    C = fdiv(fdiv(fdiv(D.cover * t, D.near) * (D.dry[0] + fdiv(D.dry[1] * HU, 1024)), 1024) * Q.heapDay[w.i], 1024);
+    B = G + D.base[0] + fdiv(D.base[1] * dry, 1024); T = B + D.thick[0] + fdiv(D.thick[1] * HU, 1024); K = D.ramp;
+  }
+  if (kind !== WK.THUNDER) {   // uplift: thicker and lower where the wind climbs, thinner and higher in the lee
+    const L = Q.lift;
+    C = Math.max(0, Math.min(1024, C + fdiv(Math.max(-L.coverMax, Math.min(L.coverMax, L.cover * UP)) * HU, 1024)));
+    B = Math.max(G + L.floor, B - Math.max(-L.base, Math.min(L.base, fdiv(UP, 2))));
+  }
+  T = Math.max(T, B + 4);
+  let LB = G - Q.fog.below, LT = G + Q.fog.above, LC = 0;
+  if (kind === WK.FOG) LC = Math.min(1024, Q.fog.cover + fdiv(R, 2));   // valley fog, from the ground up
+  else if (HU >= Q.cap.humid && ELMAX >= Q.cap.min && ELMAX >= B - Q.cap.near && (kind === WK.CLOUDY || WET_KINDS.includes(kind) || kind === WK.CLEAR && w.W > w.cloudAt - Q.cap.clearNear)) {
+    LB = ELMAX - Q.cap.below; LT = ELMAX + Q.cap.above; LC = Q.cap.cover[0] + fdiv(Q.cap.cover[1] * HU, 1024);   // a cap on the summit
+  }
+  return [B, T, C, K, LB, LT, LC];
+}
+// the fields of a minute, kept while it's needed (the drawing reads each cell many times)
+const cloudFieldCache = new Map();
+function cloudFieldAt(cx, cz, M) {
+  const nx = weatherCols(), nz = weatherRows();
+  cx = Math.max(0, Math.min(nx - 1, cx)); cz = Math.max(0, Math.min(nz - 1, cz));
+  const k = (M * nz + cz) * nx + cx;
+  let f = cloudFieldCache.get(k);
+  if (!f) { if (cloudFieldCache.size > 60000) cloudFieldCache.clear(); f = cloudField(cx, cz, M); cloudFieldCache.set(k, f); }
+  return f;
+}
+// a lattice noise (0-1023) on an L-column lattice (L = 2, 4, 8, 16 or 24), the same in the desktop version
+function cloudNoise(qx, qz, s, L) {
+  const lx = fdiv(qx, L), lz = fdiv(qz, L), wx = swl(fdiv(256 * (qx - L * lx), L)), wz = swl(fdiv(256 * (qz - L * lz), L));
+  return lerpW(lerpW(H10(lx, lz, s), H10(lx + 1, lz, s), wx), lerpW(H10(lx, lz + 1, s), H10(lx + 1, lz + 1, s), wx), wz);
+}
+// column (qx, qz) at whole second S: 8 x 8 blocks drifting with the weather; its main and low layers' shown spans [yb, yt), or
+// -1, -1 where hidden
+function cloudColumn(qx, qz, S) {
+  const M = fdiv(S, 60), u = S - 60 * M, dx16 = WEATHER.drift[0] * S, dz16 = WEATHER.drift[1] * S, C = WEATHER.cell;
+  const gx = fdiv(128 * qx + dx16, 16) + 4 - C / 2, gz = fdiv(128 * qz + dz16, 16) + 4 - C / 2;
+  const c0 = fdiv(gx, C), r0 = fdiv(gz, C), fx = gx - C * c0, fz = gz - C * r0;
+  const f0 = [cloudFieldAt(c0, r0, M), cloudFieldAt(c0 + 1, r0, M), cloudFieldAt(c0, r0 + 1, M), cloudFieldAt(c0 + 1, r0 + 1, M)];
+  const f1 = [cloudFieldAt(c0, r0, M + 1), cloudFieldAt(c0 + 1, r0, M + 1), cloudFieldAt(c0, r0 + 1, M + 1), cloudFieldAt(c0 + 1, r0 + 1, M + 1)];
+  const bl = (f, k) => fdiv((f[0][k] * (C - fx) + f[1][k] * fx) * (C - fz) + (f[2][k] * (C - fx) + f[3][k] * fx) * fz, C * C);
+  const F = [0, 1, 2, 3, 4, 5, 6].map(k => { const a = bl(f0, k); return a + fdiv((bl(f1, k) - a) * u, 60); });
+  const [B, T, Cv, K, LB, LT, LC] = F;
+  // where a cloud is (smooth round blobs with lumpy edges), the small bumps on its top, and how tall this cloud is next to its neighbours
+  const v = fdiv(3 * cloudNoise(qx, qz, 7330, 4) + cloudNoise(qx, qz, 7331, 2), 4), lv = fdiv(3 * cloudNoise(qx, qz, 7332, 4) + cloudNoise(qx, qz, 7333, 2), 4);
+  const w = cloudNoise(qx, qz, 7334, 2), g = cloudNoise(qx, qz, 7335, 8), P = CLOUDS.puff;
+  // a column's span: d, how deep inside the cloud it is (0 at its edge, 1024 from K in). The low layer (valley fog, caps) stays flat:
+  // its top rises with d. The main layer puffs up into rounded lumps. Its height p (0-1024 of the way from B + 4 to T) is a dome over
+  // the deeper reading h (like d, but over a ramp of at least crown x the cover, so tops keep rising and falling in mounds instead of
+  // sitting level); in thick decks (cover over floor[0]) part of it (up to floor[1]) is a level deck top reached at d's dome, and
+  // the rest still mounds up over it. The top is that height x this cloud's size (g: some clouds taller than their neighbours), +
+  // small bumps (w: up to bump[1] blocks, bump[0] x the height in small clouds); the base rises where the cloud is thin (under x its
+  // height x (1 - p), less in thick decks), so each cloud has round sides and a round underside
+  const dome = x => 1024 - fdiv((1024 - x) * (1024 - x), 1024);
+  const span = (b, t, c, k, n, puffy) => {
+    if (n >= c) return [-1, -1];
+    const d = Math.min(1024, fdiv((c - n) * 1024, Math.max(1, k)));
+    if (!puffy) { const yb = 4 * fdiv(b, 4); return [yb, Math.max(yb + 4, 4 * fdiv(b + 4 + fdiv((t - b - 4) * d, 1024) + 3, 4))]; }
+    const e = dome(d), h = Math.min(1024, fdiv((c - n) * 1024, Math.max(1, k, fdiv(c * P.crown, 1024))));
+    const fl = fdiv(P.floor[1] * Math.max(0, Math.min(1024, fdiv((c - P.floor[0]) * 1024, 1024 - P.floor[0]))), 1024);
+    const p = fdiv(fl * e + (1024 - fl) * dome(h), 1024), sz = P.size[0] + fdiv(P.size[1] * g, 1024);
+    let top = b + 4 + fdiv(fdiv((t - b - 4) * p, 1024) * sz, 1024);
+    top += fdiv(fdiv((w - 512) * Math.min(P.bump[1], fdiv((top - b) * P.bump[0], 1024)), 512) * e, 1024);
+    const yb = 4 * fdiv(b + fdiv(fdiv(fdiv((top - b) * P.under, 1024) * (1024 - p), 1024) * (1024 - fl), 1024), 4);
+    // a storm's top (the base stays as above) is a few broad billows instead: a deck top at storm.deck of the height, sloping softly down
+    // over storm.edge to the cloud's true edge (and its holes), with wide soft mounds (a smoothstep, gentle at the foot and round on top) rising to the full
+    // height where the broad reading u (a storm.lattice lattice) is under storm.peak; + smaller bumps (storm.bump). Blended in by the
+    // ramp: none at K = storm.ramp[0] or less (every other kind), all at storm.ramp[1]
+    const Q = P.storm, a = Math.max(0, Math.min(1024, fdiv((k - Q.ramp[0]) * 1024, Q.ramp[1] - Q.ramp[0])));
+    if (a > 0) {
+      const soft = x => fdiv(fdiv(x * x, 1024) * (3072 - 2 * x), 1024);   // a smoothstep: gentle at both ends
+      const eb = soft(Math.min(1024, fdiv((c - n) * 1024, Math.max(1, Q.edge)))), u = cloudNoise(qx, qz, 7336, Q.lattice);
+      const m = Math.max(0, fdiv((Q.peak - u) * 1024, Q.peak));
+      let tb = b + 4 + fdiv(fdiv(fdiv((t - b - 4) * eb, 1024) * (Q.deck + fdiv((1024 - Q.deck) * soft(m), 1024)), 1024) * sz, 1024);
+      tb += fdiv(fdiv((w - 512) * Math.min(Q.bump[1], fdiv((tb - b) * Q.bump[0], 1024)), 512) * eb, 1024);
+      top += fdiv((tb - top) * a, 1024);
+    }
+    return [yb, Math.max(yb + 4, 4 * fdiv(top + 3, 4))];
+  };
+  const [yb, yt] = span(B, T, Cv, K, v, true), [lyb, lyt] = span(LB, LT, LC, CLOUDS.lowRamp, lv, false);
+  return { v, C: Cv, yb, yt, lv, LC, lyb, lyt, F };
+}
+// the column holding block (x, z) at second S
+const cloudColOf = (x, z, S) => [fdiv(16 * x - WEATHER.drift[0] * S, 128), fdiv(16 * z - WEATHER.drift[1] * S, 128)];
+// (tests: the same lines as the desktop version's --cloudtest, for the Earthlike world that's open)
+window.__cloudLines = name => {
+  const out = [], fnv = (h, v) => Math.imul(h ^ v, 16777619) >>> 0, hex = h => h.toString(16).padStart(8, '0');
+  const g = earthPlan.cg, nx = weatherCols(), nz = weatherRows(), C = WEATHER.cell;
+  let h = 2166136261;
+  for (let k = 0; k < nx * nz * 3; k++) h = fnv(h, g[k]);
+  out.push(`CLOUDGRID ${name} ${nx}x${nz} ${hex(h)}`);
+  for (let j = 0; j < 12; j++) { const x = (397 * j + 64) % WX, z = (263 * j + 96) % WZ; for (const c of [0, 240, 1499.5, 2399.9, 8200, 22200, 52200, 72123, 129634]) {
+    const M = Math.floor(c / 60), cx = fdiv(x, C), cz = fdiv(z, C), o = cz * nx + cx, w = weatherCell(cx, cz, M), f = cloudField(cx, cz, M);
+    out.push(`CLOUD ${name} x=${x} z=${z} c=${c.toFixed(1)} M=${M} EL=${g[3 * o]} ELMAX=${g[3 * o + 1]} UP=${g[3 * o + 2]} kind=${w.kind} R=${w.R} B=${f[0]} T=${f[1]} C=${f[2]} K=${f[3]} LB=${f[4]} LT=${f[5]} LC=${f[6]}`);
+  } }
+  h = 2166136261;
+  for (let k = 0; k < 24; k++) for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) for (const v of cloudField(fdiv(i * nx, 16), fdiv(j * nz, 16), Math.floor((2460 * k + 37.5) / 60))) h = fnv(h, v);
+  out.push(`CLOUDHASH ${name} ${hex(h)}`);
+  const spots = [0, 4, 8].map(j => [(397 * j + 64) % WX, (263 * j + 96) % WZ]), times = [0, 8207, 52203];
+  for (const [x, z] of spots) for (const S of times) { const [qx, qz] = cloudColOf(x, z, S); for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const c = cloudColumn(qx + a, qz + b, S);
+    out.push(`CLOUDCOL ${name} qx=${qx + a} qz=${qz + b} S=${S} v=${c.v} C=${c.C} yb=${c.yb} yt=${c.yt} lv=${c.lv} LC=${c.LC} lyb=${c.lyb} lyt=${c.lyt}`);
+  } }
+  h = 2166136261;
+  let shown = 0, low = 0;
+  for (const [x, z] of spots) for (const S of times) { const [qx, qz] = cloudColOf(x, z, S); for (let b = 0; b < 64; b++) for (let a = 0; a < 64; a++) {
+    const c = cloudColumn(qx + a, qz + b, S);
+    for (const v of [c.yb, c.yt, c.lyb, c.lyt]) h = fnv(h, v);
+    if (c.yb >= 0 || c.yt >= 0) shown++; if (c.lyt !== -1) low++;
+  } }
+  out.push(`COLHASH ${name} shown=${shown} low=${low} ${hex(h)}`);
+  return out;
+};
 // (tests: the same lines as the desktop version's --weathertest, for the world that's open)
 window.__weatherLines = name => {
   const out = [], fnv = (h, v) => Math.imul(h ^ v, 16777619) >>> 0, hex = h => h.toString(16).padStart(8, '0');
@@ -8827,6 +8980,7 @@ window.__weatherLines = name => {
 let weatherForce = null;
 window.__weather = (kind, R = 1024) => {
   weatherForce = kind === undefined || kind === null ? null : { kind: typeof kind === 'number' ? kind : kind === 'sandstorm' ? WK.SAND : WEATHER_NAMES.indexOf(kind), R };
+  cloudFieldCache.clear(); if (typeof EC === 'object') EC.built = -1e9;   // (Beta 0.1.6.3: the clouds follow it at once)
   return weatherForce && weatherForce.kind;
 };
 const forced = w => { if (weatherForce) { w.kind = weatherForce.kind; w.R = weatherForce.R; } return w; };
@@ -8988,17 +9142,33 @@ window.__weatherPlay = {
   mobSlow: (m, dx, dz) => windSlowAt(m.x, m.z, dx, dz, shelteredBody(m.x, m.y, m.z, m.height) ? 1 : 0).factor,
   sheltered: m => shelteredBody(m.x, m.y, m.z, m.height),
   now: () => { const w = weatherNow(WX / 2, WZ / 2); return `WEATHERNOW ${w.kind} ${w.R} ${Math.floor(worldClock / 60)}`; },   // (at the world's middle, for the mixed games)
+  cloudNow: () => {   // (Beta 0.1.6.3)
+    const S = 60 * Math.floor(worldClock / 60), M = S / 60, st = MOON0 || moonStarts(seed), er = skyER(S, st);
+    let cl = 'none';
+    if (EARTH && earthPlan && earthPlan.cg) {
+      const [qx, qz] = cloudColOf(WX / 2, WZ / 2, S), c = cloudColumn(qx, qz, S), c0x = fdiv(WX / 2, 32) - 4, c0z = fdiv(WZ / 2, 32) - 4;
+      let h = 2166136261;
+      for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) for (const v of cloudFieldAt(c0x + i, c0z + j, M)) h = Math.imul(h ^ v, 16777619) >>> 0;
+      cl = `${qx},${qz} ${c.yb} ${c.yt} ${c.lyb} ${c.lyt} ${h.toString(16).padStart(8, '0')}`;
+    }
+    return `CLOUDNOW ${M} ${cl} SKY ${skyNewMid(fdiv(er + 32768, 65536), st)} ${skyFullMid(fdiv(er, 65536), st)}`;
+  },
   you: () => ({ ...weatherYou }),
 };
 // ---- (Beta 0.1.6.2) The weather's looks and sounds (each edition its own way, from the same numbers). Looks only. settings.weather:
 // 'full'; 'simple' (a third of the drops and flakes, no splashes, a flash without the bolt); 'off' (nothing drawn or heard: the sky as
 // on a clear day; the weather itself still happens, 10a). Everything eases over about 3 s toward the weather where you stand.
 // cover: today's 0.42 when clear, foggy or sandy; cloudy 0.42 + 0.38 R; rain, snow, thunder, blizzard 0.8 + 0.2 R (R / 1024).
-const wxLook = { cover: 0.42, rain: 0, snow: 0, blizzard: 0, sand: 0, fog: 0, thunder: 0, flash: 0, close: 0, view: Infinity, s: 0, closeColor: null, checkIn: 0, want: null };
+const wxLook = { cover: 0.42, rain: 0, snow: 0, blizzard: 0, sand: 0, fog: 0, thunder: 0, inside: 0, fogBelow: 1, flash: 0, close: 0, view: Infinity, s: 0, closeColor: null, checkIn: 0, want: null };
 function weatherLookWant() {
-  const out = { cover: 0.42, rain: 0, snow: 0, blizzard: 0, sand: 0, fog: 0, thunder: 0 };
+  const out = { cover: 0.42, rain: 0, snow: 0, blizzard: 0, sand: 0, fog: 0, thunder: 0, inside: 0, fogBelow: 1 };
   if (settings.weather === 'off' || !worldLoaded || !player) return out;
   const w = weatherNow(player.x, player.z), r = w.R / 1024;
+  if (earthCloudsOn()) {   // (Beta 0.1.6.3) your eye in a cloud column (the main layer, or a summit cap); below the valley fog's top
+    const e = camera.position, ey = e.y - EARTH_ROOM, S = Math.floor(worldClock), [qx, qz] = cloudColOf(Math.floor(e.x), Math.floor(e.z), S), c = cloudColumn(qx, qz, S);
+    if (c.yt !== -1 && ey >= c.yb && ey < c.yt || w.kind !== WK.FOG && c.lyt !== -1 && ey >= c.lyb && ey < c.lyt) out.inside = 1;
+    out.fogBelow = Math.max(0, Math.min(1, (c.F[5] - ey) / 4));
+  }
   if (w.kind === WK.CLOUDY) out.cover = 0.42 + 0.38 * r;
   else if (isWetKind(w.kind)) out.cover = 0.8 + 0.2 * r;
   if (w.kind === WK.RAIN || w.kind === WK.THUNDER) out.rain = Math.max(0.05, r);
@@ -9011,13 +9181,14 @@ function weatherLookWant() {
 }
 function weatherLookStep(dt) {
   if ((wxLook.checkIn -= dt) <= 0 || !wxLook.want) { wxLook.checkIn = 0.25; wxLook.want = weatherLookWant(); }
-  for (const k in wxLook.want) wxLook[k] = easeTo(wxLook[k], wxLook.want[k], k === 'cover' ? 0.58 / 3 : 1 / 3, dt);
+  for (const k in wxLook.want) wxLook[k] = easeTo(wxLook[k], wxLook.want[k], k === 'cover' ? 0.58 / 3 : k === 'inside' || k === 'fogBelow' ? 1 : 1 / 3, dt);
   // fog, a sandstorm or a blizzard closes the view (WEATHER.view: fog 96 down to 24 blocks, sand 40 down to 16, a blizzard 48), and
   // indoors eases it back; close = 1 - view / the normal view hides the sky as much (the clouds fade, the sky goes to the haze's colour)
   const ind = weatherYou.indoors, V = WEATHER.view;
   let s = 0, view = Infinity, col = WX_FOG;
   const take = (amt, v, c) => { const w = Math.min(1, amt * 4) * (1 - ind); if (w <= 0) return; s = Math.max(s, w); if (v < view) { view = v; col = c; } };
-  take(wxLook.fog, V.fog[0] - (V.fog[0] - V.fog[1]) * wxLook.fog, WX_FOG);
+  take(wxLook.fog * wxLook.fogBelow, V.fog[0] - (V.fog[0] - V.fog[1]) * wxLook.fog, WX_FOG);
+  take(wxLook.inside, CLOUDS.inside, WX_FOG);   // (Beta 0.1.6.3: in a cloud)
   take(wxLook.sand, V.sand[0] - (V.sand[0] - V.sand[1]) * wxLook.sand, WX_SAND);
   take(wxLook.blizzard, V.blizzard, WX_SNOW);
   wxLook.s = s; wxLook.view = view; wxLook.closeColor = col;
@@ -9077,7 +9248,7 @@ function spawnDrop(d, cam, R, lo, hi) {   // (not within 2.5 blocks of the camer
   d.x = x; d.z = z; d.stop = stop; d.y = was ? top : stop + Math.random() * (top - stop);
 }
 function drawBolt(D, x, z) {
-  const ground = rainStop(Math.floor(x), Math.floor(z)) + 1, top = Math.max(ground + 20, CLOUD.y), a = D.bolt.geometry.attributes.position.array;   // (from the clouds, Lift + 150)
+  const ground = rainStop(Math.floor(x), Math.floor(z)) + 1, top = Math.max(ground + 20, EARTH && earthPlan && earthPlan.cg ? EARTH_ROOM + cloudFieldAt(fdiv(Math.floor(x), WEATHER.cell), fdiv(Math.floor(z), WEATHER.cell), Math.floor(worldClock / 60))[0] : CLOUD.y), a = D.bolt.geometry.attributes.position.array;   // (from the clouds: Lift + 150; Earthlike: the cloud base there)
   let k = 0, px = x, py = top, pz = z;
   const seg = (x1, y1, z1) => { if (k >= 48) return; a.set([px, py, pz, x1, y1, z1], 6 * k++); px = x1; py = y1; pz = z1; };
   const steps = 12;
@@ -9232,6 +9403,102 @@ function moonDirOf(a, m) {   // where it is, from the sun's angle a: behind it b
   const b = a - 2 * Math.PI * m.el, x = Math.cos(b), y = Math.sin(b), z = 0.25 + CLOCK.moonLean * Math.sin(2 * Math.PI * (m.el - m.node)), len = Math.sqrt(x * x + y * y + z * z);
   return [x / len, y / len, z / len];
 }
+// ---- (Beta 0.1.6.3) SKY EVENTS, from the moon's own path in whole numbers (the same rules as the desktop version): solar
+// eclipses at new moons and lunar ones (a total one is a blood moon) at full moons, when the moon's path crosses the sun's near
+// them; meteor showers on two days of the world's year; auroras near the poles of Earthlike worlds on clear winter nights. Nothing
+// saved or sent: every game works them out from the shared clock. numbers.json SKYEVENTS.
+const SKYEV = NUMBERS.SKYEVENTS;
+const moonSecs = () => Math.round(CLOCK.moonDays * CLOCK.day);           // the moon's month in whole seconds
+const cdiv = (a, b) => -Math.floor(-a / b);
+const H32s = (sd, x, z, s) => { let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(sd + s, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return h >>> 0; };
+const H10s = (sd, x, z, s) => H32s(sd, x, z, s) >>> 22;                 // (the weather's H10, for any seed)
+// each new and full moon's middle: the first whole second at or after EL reaches 0 (new) or 32768 (full)
+const skyNewMid = (m, st) => cdiv((65536 * m - st[0]) * moonSecs(), 65536);
+const skyFullMid = (m, st) => cdiv((65536 * m + 32768 - st[0]) * moonSecs(), 65536);
+const skyER = (c, st) => fdiv(Math.floor(c) * 65536, moonSecs()) + st[0];
+const skyCross = (c, st) => { const n = moonState(c, st).NODE % 32768; return Math.min(n, 32768 - n); };   // 0 (the paths cross) .. 16384
+const solarClass = x => x <= SKYEV.solarTotal ? 2 : x <= SKYEV.solarPartial ? 1 : 0;   // 0 none, 1 partial, 2 total
+const lunarClass = x => x <= SKYEV.lunarTotal ? 2 : x <= SKYEV.lunarPartial ? 1 : 0;
+function solarCover(cls, x, tau) {   // how much of the sun is covered, 0-1024
+  const a = Math.abs(tau), sp = SKYEV.solarSpan, tot = SKYEV.solarTotality;
+  if (cls === 2) return a <= tot ? 1024 : a < sp ? fdiv(1024 * (sp - a), sp - tot) : 0;
+  if (cls === 1) return fdiv(fdiv(1024 * (SKYEV.solarPartial - x), SKYEV.solarPartial - SKYEV.solarTotal) * Math.max(0, sp - a), sp);
+  return 0;
+}
+function lunarShadow(cls, x, tau) {   // how many of the moon's 16 columns are in the land's shadow
+  const a = Math.abs(tau), sp = SKYEV.lunarSpan, tot = SKYEV.lunarTotality;
+  if (cls === 2) return a <= tot ? 16 : a < sp ? fdiv(16 * (sp - a), sp - tot) : 0;
+  if (cls === 1) return fdiv(fdiv(16 * (SKYEV.lunarPartial - x), SKYEV.lunarPartial - SKYEV.lunarTotal) * Math.max(0, sp - a), sp);
+  return 0;
+}
+function skyEventsAt(c, st) {   // the eclipses going on at clock c (the nearest new moon's and full moon's)
+  const er = skyER(c, st), f = Math.floor(c), e = {};
+  e.solarMid = skyNewMid(fdiv(er + 32768, 65536), st); e.solarX = skyCross(e.solarMid, st); e.solarKind = solarClass(e.solarX);
+  e.solarTau = f - e.solarMid; e.Q = solarCover(e.solarKind, e.solarX, e.solarTau);
+  e.totality = e.solarKind === 2 && Math.abs(e.solarTau) <= SKYEV.solarTotality;
+  e.lunarMid = skyFullMid(fdiv(er, 65536), st); e.lunarX = skyCross(e.lunarMid, st); e.lunarKind = lunarClass(e.lunarX);
+  e.lunarTau = f - e.lunarMid; e.S = lunarShadow(e.lunarKind, e.lunarX, e.lunarTau);
+  return e;
+}
+// a blood moon night at a place: the night (sunset to the next sunrise, the day's end) in which a total lunar eclipse's middle falls;
+// none if the middle comes by day
+function bloodNightAt(c, st, z, earth, wz) {
+  const d = clockDay(c), D = dayLightFor(d, z, earth, wz);
+  if (c - CLOCK.day * d < D) return false;
+  const mf = fdiv(skyER(c, st), 65536);
+  for (let m = mf - 1; m <= mf + 1; m++) { const cm = skyFullMid(m, st); if (clockDay(cm) === d && cm - CLOCK.day * d >= D && lunarClass(skyCross(cm, st)) === 2) return true; }
+  return false;
+}
+// meteor showers: two days of the world's year (the same every year, everywhere); a meteor in some seconds of their nights
+const showerDay = sd => Math.floor(24 * hashSeeded(sd, 0, 0, 7323));
+const showerOn = (day, sd) => { const d = ((day % 24) + 24) % 24, m1 = showerDay(sd); return d === m1 || d === (m1 + 12) % 24; };
+const meteorIn = (s, sd) => H10s(sd, s, 0, 7324) < SKYEV.meteorChance;
+// Earthlike auroras: 3 clear winter nights in 4 near the poles
+const auroraPick = (day, south, sd) => H10s(sd, day, south ? 1 : 0, 7326) < SKYEV.auroraNights;
+const auroraStrength = lat => Math.max(0, Math.min(1, (lat - SKYEV.auroraLat) / SKYEV.auroraFull));
+let skyEvNow = { totality: false, Q: 0, S: 0, solarTau: -1, lunarTau: -1 };   // (this frame's, from updateSky)
+// (tests: the same lines as the desktop version's --skytest; md: the moon's month in days to use, as CLOCK.moonDays)
+window.__skyLines = md => {
+  const keep = CLOCK.moonDays; if (md !== undefined) CLOCK.moonDays = md;
+  try {
+    const out = [], seeds = [5, 777, 12345], cls = c => c === 2 ? 'total' : 'partial', D1 = d => dayLightFor(d, 0, false, 1024);
+    const fnv = (h, v) => Math.imul(h ^ v, 16777619) >>> 0, lo = v => v % 4294967296, hi = v => Math.floor(v / 4294967296);
+    out.push(`SKYMOON moonDays=${String(CLOCK.moonDays)} MS=${moonSecs()}`);
+    for (const sd of seeds) { const st = moonStarts(sd); for (let m = 1; m <= 40; m++) {
+      let c = skyNewMid(m, st), x = skyCross(c, st), k = solarClass(x);
+      if (k > 0) out.push(`SKYEVENT seed=${sd} kind=solar m=${m} C=${c} day=${clockDay(c)} t=${c - 2400 * clockDay(c)} X=${x} class=${cls(k)}`);
+      c = skyFullMid(m, st); x = skyCross(c, st); k = lunarClass(x);
+      if (k > 0) out.push(`SKYEVENT seed=${sd} kind=lunar m=${m} C=${c} day=${clockDay(c)} t=${c - 2400 * clockDay(c)} X=${x} class=${cls(k)}`);
+    } }
+    let h = 2166136261;
+    for (const sd of seeds) {
+      const st = moonStarts(sd); let sT = 0, sP = 0, lT = 0, lP = 0, sD = 0, bN = 0;
+      for (let m = 1; m <= 3000; m++) {
+        let c = skyNewMid(m, st), x = skyCross(c, st), k = solarClass(x);
+        if (k === 2) { sT++; if (c - 2400 * clockDay(c) < D1(clockDay(c))) sD++; } else if (k === 1) sP++;
+        if (k > 0) for (const v of [0, k, lo(c), hi(c), x]) h = fnv(h, v);
+        c = skyFullMid(m, st); x = skyCross(c, st); k = lunarClass(x);
+        if (k === 2) { lT++; if (c - 2400 * clockDay(c) >= D1(clockDay(c))) bN++; } else if (k === 1) lP++;
+        if (k > 0) for (const v of [1, k, lo(c), hi(c), x]) h = fnv(h, v);
+      }
+      out.push(`SKYRATE seed=${sd} solarTotal=${sT} solarPartial=${sP} lunarTotal=${lT} lunarPartial=${lP} solarByDay=${sD} bloodNights=${bN}`);
+    }
+    out.push(`SKYEVENTHASH ${h.toString(16).padStart(8, '0')}`);
+    const st = moonStarts(777), first = (mid, cl) => { for (let m = 1; ; m++) if (cl(skyCross(mid(m, st), st)) === 2) return mid(m, st); };
+    const cs = first(skyNewMid, solarClass), cl = first(skyFullMid, lunarClass);
+    const at = c => { const e = skyEventsAt(c, st); out.push(`SKYAT seed=777 c=${c} Q=${e.Q} total=${e.totality ? 1 : 0} S=${e.S} blood=${bloodNightAt(c, st, 0, false, 1024) ? 1 : 0}`); };
+    for (const tau of [-300, -270, -269, -200, -31, -30, 0, 30, 31, 200, 269, 270]) at(cs + tau);
+    for (const tau of [-600, -599, -450, -151, -150, 0, 150, 151, 599, 600]) at(cl + tau);
+    const sd0 = showerDay(777), s0 = 2400 * sd0 + Math.ceil(D1(sd0));
+    out.push(`METEORNIGHT seed=777 day=${sd0} start=${s0}`);
+    for (let s = s0; s < s0 + 120; s++) if (meteorIn(s, 777)) out.push(`METEOR s=${s} h0=${H10s(777, s, 0, 7325)} h1=${H10s(777, s, 1, 7325)} h2=${H10s(777, s, 2, 7325)} h3=${H10s(777, s, 3, 7325)}`);
+    for (const z of [100, 250, 400, 1024, 1700, 1950]) for (let d = 0; d < 48; d++) {
+      const south = z >= 1024, lat = Math.abs(z - 1024) / 1024;
+      out.push(`AURORA z=${z} day=${d} L1000=${Math.floor(1000 * lat)} winter=${Math.floor(seasonDlFor(d, z, true, 2048) / 6) === 3 ? 1 : 0} pick=${auroraPick(d, south, 777) ? 1 : 0} a1000=${Math.floor(1000 * auroraStrength(lat))}`);
+    }
+    return out;
+  } finally { CLOCK.moonDays = keep; }
+};
 // (this world)
 const dayLight = (day, z) => dayLightFor(day, z, EARTH, WZ);
 const timeAt = (c, z) => { const day = clockDay(c); return sunFrac(c - CLOCK.day * day, dayLight(day, z)); };
@@ -9239,7 +9506,8 @@ function dayCurve(f) {   // 0 at night, 1 in full day: the sky's own curve (upda
   const a = f * Math.PI * 2, x = Math.cos(a), y = Math.sin(a), len = Math.sqrt(x * x + y * y + 0.0625);
   return smooth(-0.18, 0.22, y / len);
 }
-const skyDayAt = (x, z) => dayCurve(timeAt(worldClock, z));   // the daylight at a place (Earthlike: by its own latitude)
+const plainDayAt = (x, z) => dayCurve(timeAt(worldClock, z));   // the daylight at a place (Earthlike: by its own latitude)
+const skyDayAt = (x, z) => skyEvNow.totality ? 0 : plainDayAt(x, z);   // (Beta 0.1.6.3: 0 in a total solar eclipse's minute, S2)
 function setSunTime(f) { const day = clockDay(worldClock); worldClock = day * CLOCK.day + sunTime(f, dayLight(day, player.z)); }   // (the date stays)
 // (the side store: the clock kept apart from the save, which an older version would save over without it)
 const clockSideKey = id => 'cubeland-clock-' + id;
@@ -9291,15 +9559,101 @@ moonTex.magFilter = moonTex.minFilter = THREE.NearestFilter;
 moon.material.map = moonTex; moon.material.needsUpdate = true;
 let moonDrawn = -1;
 moon.renderOrder = -1; moonGlow.renderOrder = -1.5;   // (after the sun, so it can pass in front of it)
-function drawMoon(key) {   // key = lit columns, + 100 while it wanes
-  const lit = key % 100, wax = key < 100;
+function drawMoon(key) {   // key = lit columns, + 100 while it wanes, + 1000 x the shadow's columns, + 100000 once past the middle
+  const lit = key % 100, wax = key % 1000 < 100, S = Math.floor(key / 1000) % 100, after = key >= 100000;
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
     const v = (wax ? x >= 16 - lit : x < lit) ? 255 : 38, i = (y * 16 + x) * 4;
     moonPix[i] = moonPix[i + 1] = moonPix[i + 2] = v; moonPix[i + 3] = 255;
+    // (Beta 0.1.6.3) a lunar eclipse: the land's shadow comes over it from the left, and leaves past its right; red-brown 8A3A28
+    if (S > 0 && (after ? x >= 16 - S : x < S)) { moonPix[i] = 0x8a; moonPix[i + 1] = 0x3a; moonPix[i + 2] = 0x28; }
   }
   moonTex.needsUpdate = true; moonDrawn = key;
 }
+// (Beta 0.1.6.3) the sun's own 16 x 16 picture: a solar eclipse covers round(16 x cover) whole columns with the moon's dark side
+// (101018), coming in from the right before the middle and leaving past the left after it
+const sunPix = new Uint8Array(16 * 16 * 4), sunTex = new THREE.DataTexture(sunPix, 16, 16, THREE.RGBAFormat);
+sunTex.magFilter = sunTex.minFilter = THREE.NearestFilter;
+sun.material.map = sunTex; sun.material.needsUpdate = true;
+let sunDrawn = -1;
+function drawSun(key) {   // key = covered columns, + 100 once past the middle
+  const n = key % 100, after = key >= 100;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dark = n > 0 && (after ? x < n : x >= 16 - n), i = (y * 16 + x) * 4;
+    if (dark) { sunPix[i] = sunPix[i + 1] = 0x10; sunPix[i + 2] = 0x18; } else sunPix[i] = sunPix[i + 1] = sunPix[i + 2] = 255;
+    sunPix[i + 3] = 255;
+  }
+  sunTex.needsUpdate = true; sunDrawn = key;
+}
+drawSun(0);
 let MOON0 = null;   // (this world's moon starts, from its seed)
+// ---- (Beta 0.1.6.3) METEORS (on a shower day's night at your place: a streak in each second that has one, over its first
+// meteorLife seconds, its way across the sky from the second's hashes) and AURORAS (Earthlike: near the poles on clear winter
+// nights: curtains low in the sky toward the nearer pole, green at the bottom to violet at the top, swaying). Looks only; the
+// Weather setting doesn't hide them, thick cloud does (as the stars).
+const meteorLine = (() => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * 3 * 8), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(2 * 3 * 8), 3));
+  const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  l.frustumCulled = false; l.renderOrder = -2; l.visible = false; scene.add(l); return l;
+})();
+const AUR = { n: 8, seg: 24, mesh: null };
+function auroraMesh() {
+  const N = AUR.n * AUR.seg * 2, g = new THREE.BufferGeometry(), idx = [];
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+  const col = new Float32Array(N * 3), lo = new THREE.Color(0x3cff8c), hi = new THREE.Color(0xa050ff);
+  for (let c = 0; c < AUR.n; c++) for (let k = 0; k < AUR.seg; k++) {
+    const i = (c * AUR.seg + k) * 2, edge = Math.sin(Math.PI * k / (AUR.seg - 1));   // (each curtain fades at its ends)
+    col.set([lo.r * edge, lo.g * edge, lo.b * edge], 3 * i); col.set([hi.r * edge * 0.6, hi.g * edge * 0.6, hi.b * edge * 0.6], 3 * (i + 1));
+    if (k < AUR.seg - 1) idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+  m.frustumCulled = false; m.renderOrder = -2; scene.add(m); return m;
+}
+function skyExtras(day, veil) {
+  const cam = camera.position, c = worldClock, d = clockDay(c), D = dayLight(d, player ? player.z : WZ / 2), night = c - CLOCK.day * d >= D;
+  const dark = (1 - smooth(0.05, 0.3, day)) * veil, R = SKY_DIST * 0.9, deg = Math.PI / 180;
+  // a meteor
+  const s = Math.floor(c), u = c - s;
+  if (night && dark > 0 && showerOn(d, seed) && meteorIn(s, seed) && u < SKYEV.meteorLife) {
+    const h = k => H10s(seed, s, k, 7325), az = h(0) * 2 * Math.PI / 1024, el = (25 + h(1) * 50 / 1024) * deg, ph = h(2) * 2 * Math.PI / 1024, L = (8 + h(3) * 12 / 1024) * deg;
+    const p0 = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    const down = new THREE.Vector3(Math.cos(az) * Math.sin(el), -Math.cos(el), Math.sin(az) * Math.sin(el)), side = new THREE.Vector3(-Math.sin(az), 0, Math.cos(az));
+    if (side.x < 0) side.negate();
+    const t = down.multiplyScalar(Math.cos(ph)).addScaledVector(side, Math.sin(ph)).normalize();
+    const at = f => p0.clone().multiplyScalar(Math.cos(f * L)).addScaledVector(t, Math.sin(f * L)).multiplyScalar(R).add(cam);
+    const head = u / SKYEV.meteorLife, pa = meteorLine.geometry.attributes.position, ca = meteorLine.geometry.attributes.color;
+    for (let k = 0; k < 8; k++) {   // (a tail of 8 pieces, fading)
+      const f0 = Math.max(0, head - 0.4 * (k + 1) / 8), f1 = Math.max(0, head - 0.4 * k / 8), b0 = dark * (1 - (k + 1) / 8), b1 = dark * (1 - k / 8);
+      const A = at(f0), B = at(f1);
+      pa.setXYZ(2 * k, A.x, A.y, A.z); pa.setXYZ(2 * k + 1, B.x, B.y, B.z);
+      ca.setXYZ(2 * k, b0, b0, b0); ca.setXYZ(2 * k + 1, b1, b1, b1);
+    }
+    pa.needsUpdate = ca.needsUpdate = true; meteorLine.visible = true;
+  } else meteorLine.visible = false;
+  // an aurora (Earthlike: far enough from the equator, its winter, night, clear weather there, an aurora night)
+  let a = 0;
+  if (EARTH && player && night && dark > 0) {
+    const south = player.z >= WZ / 2, lat = Math.abs(player.z - WZ / 2) / (WZ / 2);
+    if (lat >= SKYEV.auroraLat && Math.floor(seasonDlFor(d, player.z, true, WZ) / 6) === 3 && weatherNow(player.x, player.z).kind === WK.CLEAR && auroraPick(d, south, seed))
+      a = auroraStrength(lat) * dark;
+  }
+  if (a <= 0) { if (AUR.mesh) AUR.mesh.visible = false; return; }
+  if (!AUR.mesh) AUR.mesh = auroraMesh();
+  const m = AUR.mesh, pa = m.geometry.attributes.position, pole = player.z >= WZ / 2 ? Math.PI / 2 : -Math.PI / 2, tt = performance.now() / 1000;
+  for (let ci = 0; ci < AUR.n; ci++) {
+    const mid = pole + (ci - (AUR.n - 1) / 2) / (AUR.n - 1) * 100 * deg + 6 * deg * Math.sin(tt * 0.07 + ci * 1.7), span = (14 + 6 * Math.sin(ci * 2.3)) * deg;
+    const top = (26 + 14 * Math.sin(ci * 1.3 + tt * 0.05)) * deg;
+    for (let k = 0; k < AUR.seg; k++) {
+      const f = k / (AUR.seg - 1), az = mid - span / 2 + span * f + 1.2 * deg * Math.sin(tt * 0.3 + f * 6 + ci), b = 8 * deg, e = top;
+      const i = (ci * AUR.seg + k) * 2;
+      pa.setXYZ(i, cam.x + Math.cos(az) * Math.cos(b) * R, cam.y + Math.sin(b) * R, cam.z + Math.sin(az) * Math.cos(b) * R);
+      pa.setXYZ(i + 1, cam.x + Math.cos(az) * Math.cos(e) * R, cam.y + Math.sin(e) * R, cam.z + Math.sin(az) * Math.cos(e) * R);
+    }
+  }
+  pa.needsUpdate = true; m.material.opacity = 0.55 * a; m.visible = true;
+}
 
 // stars: random points on a big sphere around the player, visible only at night
 const starGeo = new THREE.BufferGeometry();
@@ -9376,6 +9730,105 @@ for (let i = 0; i < 9; i++) {
   g.add(depth, color); scene.add(g); clouds.push(g);
 }
 let cloudDrift = 0;
+// ---- (Beta 0.1.6.3) Earthlike's 3D clouds (Weather: Full only; Simple and Off draw today's flat clouds). The visible columns within
+// CLOUDS.reach of you, worked out at a whole second (a few milliseconds a frame) and swapped in when done, every 2 s; between builds
+// the mesh slides on with the drift. Only outer faces: tops, bottoms and the sides a neighbour doesn't cover. Shaded like today's
+// clouds (bright tops, mid sides, grey bases, darker in rain), tinted by the time of day, slightly see-through, fading out over the
+// last CLOUDS.fade blocks.
+const EC = { group: null, color: null, depth: null, job: null, built: -1e9, origin: [0, 0], on: false,
+  uni: { camXZ: { value: new THREE.Vector2() }, reach: { value: 512 }, fade: { value: 128 } } };
+const earthCloudFade = shader => {
+  Object.assign(shader.uniforms, EC.uni);
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWxz;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWxz = (modelMatrix * vec4(position, 1.0)).xz;');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 camXZ;\nuniform float reach, fade;\nvarying vec2 vWxz;')
+    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(reach - fade, reach, length(vWxz - camXZ));');
+};
+const earthCloudMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.88, fog: false, side: THREE.DoubleSide, depthWrite: false });
+earthCloudMat.depthFunc = THREE.LessEqualDepth;
+const earthCloudDepthMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+earthCloudMat.onBeforeCompile = earthCloudFade;
+// a build: the spans of every column in reach at second S round (x, z), then the faces; a generator, run a few ms a frame
+function* earthCloudBuild(S, x, z) {
+  const R = CLOUDS.reach, n = Math.ceil(R / 8) + 1, W = 2 * n + 1, [qc, rc] = cloudColOf(Math.floor(x), Math.floor(z), S), q0 = qc - n, r0 = rc - n;
+  const sp = new Int16Array(W * W * 4).fill(-1), dk = new Float32Array(W * W), Y = EARTH_ROOM;
+  let k = 0;
+  for (let j = 0; j < W; j++) {
+    for (let i = 0; i < W; i++) {
+      if ((i - n) * (i - n) + (j - n) * (j - n) > (n - 1) * (n - 1)) continue;
+      const c = cloudColumn(q0 + i, r0 + j, S), o = 4 * (j * W + i);
+      let a = c.yt !== -1 ? [c.yb, c.yt] : null, b = c.lyt !== -1 ? [c.lyb, c.lyt] : null;
+      if (a && b && b[1] >= a[0] && b[0] <= a[1]) { a = [Math.min(a[0], b[0]), Math.max(a[1], b[1])]; b = null; }
+      if (!a && b) { a = b; b = null; }
+      if (a && b && b[0] < a[0]) [a, b] = [b, a];
+      if (a) { sp[o] = a[0]; sp[o + 1] = a[1]; }
+      if (b) { sp[o + 2] = b[0]; sp[o + 3] = b[1]; }
+      dk[j * W + i] = Math.max(0, Math.min(1, (c.C - 640) / 384));
+      if (++k % 600 === 0) yield;
+    }
+  }
+  // the faces (local x and z from the build's first column; y the world's)
+  const pos = [], col = [];
+  const quad = (p0, p1, p2, p3, sh) => { pos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); for (let t = 0; t < 6; t++) col.push(sh, sh, sh); };
+  const spansAt = (i, j) => { if (i < 0 || j < 0 || i >= W || j >= W) return []; const o = 4 * (j * W + i), out = []; if (sp[o] !== -1) out.push([sp[o], sp[o + 1]]); if (sp[o + 2] !== -1) out.push([sp[o + 2], sp[o + 3]]); return out; };
+  const open = (b, t, nb) => { let parts = [[b, t]]; for (const [nb0, nt0] of nb) { const next = []; for (const [p0, p1] of parts) { if (nt0 <= p0 || nb0 >= p1) { next.push([p0, p1]); continue; } if (nb0 > p0) next.push([p0, nb0]); if (nt0 < p1) next.push([nt0, p1]); } parts = next; } return parts; };
+  for (let j = 0; j < W; j++) {
+    for (let i = 0; i < W; i++) {
+      const me = spansAt(i, j);
+      if (!me.length) continue;
+      const d = dk[j * W + i], x0 = 8 * i, x1 = x0 + 8, z0 = 8 * j, z1 = z0 + 8, top = 1 - 0.18 * d, side = 0.84 - 0.24 * d, bot = 0.68 - 0.3 * d;
+      const W_ = spansAt(i - 1, j), E_ = spansAt(i + 1, j), N_ = spansAt(i, j - 1), S_ = spansAt(i, j + 1);
+      for (const [b, t] of me) {
+        const yb = Y + b, yt = Y + t;
+        quad([x0, yt, z0], [x0, yt, z1], [x1, yt, z1], [x1, yt, z0], top);
+        quad([x0, yb, z0], [x1, yb, z0], [x1, yb, z1], [x0, yb, z1], bot);
+        for (const [p0, p1] of open(b, t, W_)) quad([x0, Y + p0, z0], [x0, Y + p0, z1], [x0, Y + p1, z1], [x0, Y + p1, z0], side);
+        for (const [p0, p1] of open(b, t, E_)) quad([x1, Y + p0, z1], [x1, Y + p0, z0], [x1, Y + p1, z0], [x1, Y + p1, z1], side);
+        for (const [p0, p1] of open(b, t, N_)) quad([x1, Y + p0, z0], [x0, Y + p0, z0], [x0, Y + p1, z0], [x1, Y + p1, z0], side - 0.04);
+        for (const [p0, p1] of open(b, t, S_)) quad([x0, Y + p0, z1], [x1, Y + p0, z1], [x1, Y + p1, z1], [x0, Y + p1, z1], side - 0.04);
+      }
+      if (++k % 1500 === 0) yield;
+    }
+  }
+  return { S, q0, r0, pos: new Float32Array(pos), col: new Float32Array(col) };
+}
+function earthCloudSwap(b) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(b.col, 3));
+  if (!EC.group) {
+    EC.group = new THREE.Group();
+    EC.depth = new THREE.Mesh(g, earthCloudDepthMat); EC.depth.renderOrder = 1; EC.depth.frustumCulled = false;
+    EC.color = new THREE.Mesh(g, earthCloudMat); EC.color.renderOrder = 2; EC.color.frustumCulled = false;
+    EC.group.add(EC.depth, EC.color); scene.add(EC.group);
+  } else { const old = EC.color.geometry; EC.depth.geometry = EC.color.geometry = g; old.dispose(); }
+  EC.origin = [b.q0, b.r0]; EC.tris = b.pos.length / 9;
+}
+// each frame (after today's clouds): build, swap, slide, tint; or hide them and leave today's clouds
+const earthCloudsOn = () => EARTH && settings.weather === 'full' && !!(earthPlan && earthPlan.cg && CLOUDS);
+function earthClouds(day, dusk) {
+  const on = earthCloudsOn();
+  if (!on) { if (EC.group) EC.group.visible = false; EC.job = null; EC.on = false; return; }
+  for (const c of clouds) c.visible = false;
+  if (!EC.on) { EC.on = true; EC.built = -1e9; }
+  const cam = camera.position, S = Math.floor(worldClock);
+  if (!EC.job && (S - EC.built >= 2 || S < EC.built)) { EC.job = earthCloudBuild(S, cam.x, cam.z); EC.built = S; }
+  if (EC.job) {
+    const t0 = performance.now(), first = !EC.group;
+    let r;
+    do r = EC.job.next(); while (!r.done && (first || performance.now() - t0 < 4));
+    if (r.done) { EC.job = null; earthCloudSwap(r.value); }
+  }
+  if (!EC.group) return;
+  EC.group.visible = wxLook.close < 0.98;
+  EC.group.position.set(8 * EC.origin[0] + WEATHER.drift[0] * worldClock / 16, 0, 8 * EC.origin[1] + WEATHER.drift[1] * worldClock / 16);
+  EC.uni.camXZ.value.set(cam.x, cam.z); EC.uni.reach.value = CLOUDS.reach; EC.uni.fade.value = CLOUDS.fade;
+  // the tint: today's clouds' (time of day, dusk, grey in cloud and rain, darker in thunder)
+  const g = weatherGrey() / WEATHER.grey;
+  earthCloudMat.color.setRGB(1, 1, 1).multiplyScalar(0.02 + 0.98 * day).lerp(SKY_DUSK, dusk * 0.35);
+  earthCloudMat.color.lerp(wxTmp.copy(WX_GREY).multiplyScalar((0.02 + 0.98 * day) * (1 - 0.5 * wxLook.thunder) * 0.9), 0.6 * g);
+  earthCloudMat.opacity = 0.88 * (1 - wxLook.close);
+}
 
 function updateSky(dt) {
   worldClock += dt;
@@ -9385,8 +9838,11 @@ function updateSky(dt) {
   const ang = timeOfDay * Math.PI * 2;
   const sunDir = new THREE.Vector3(Math.cos(ang), Math.sin(ang), 0.25).normalize(); // rises in the east (+x), sets in the west
   const height = sunDir.y;
-  const day = smooth(-0.18, 0.22, height);                          // 0 at night, 1 in full day
-  skyDay = day;
+  if (!MOON0) MOON0 = moonStarts(seed);
+  skyEvNow = skyEventsAt(worldClock, MOON0);   // (Beta 0.1.6.3: the eclipses going on now)
+  const day0 = smooth(-0.18, 0.22, height), eq = skyEvNow.Q / 1024;   // 0 at night, 1 in full day
+  const day = day0 * (1 - SKYEV.eclipseDark * eq * eq * eq * eq);    // (drawn: an eclipse darkens it, dusk-dark at totality)
+  skyDay = skyEvNow.totality ? 0 : day0;   // (gameplay: night for totality's minute, S2; partial phases change nothing)
   const dusk = Math.pow(Math.max(0, 1 - Math.abs(height) / 0.35), 1.5) * 0.9; // orange glow around sunrise and sunset
 
   skyNow.copy(SKY_NIGHT).lerp(SKY_DAY, day).lerp(SKY_DUSK, dusk * (0.4 + 0.6 * day));
@@ -9412,21 +9868,25 @@ function updateSky(dt) {
   moon.visible = moonGlow.visible = md[1] > -0.2;   // (by its own height now)
   // (Beta 0.1.6.1) moonlight: near the full moon a faint blue on what's open to the sky (the day tint lights only that), only while
   // the moon is up; it never counts as day (skyDay), so night mobs still come
-  const ml = CLOCK.moonlight, mlight = mlit * (1 - day) * smooth(-0.05, 0.1, md[1]);
+  const ml = CLOCK.moonlight, mlight = mlit * (1 - day) * smooth(-0.05, 0.1, md[1]) * (1 - skyEvNow.S / 16) * (1 + SKYEV.bigLight * (msc - 1) / CLOCK.moonBig);   // (Beta 0.1.6.3: gone in the land's shadow; brighter for a big moon)
   DAY_TINT.value.r += ml[0] * mlight; DAY_TINT.value.g += ml[1] * mlight; DAY_TINT.value.b += ml[2] * mlight;
-  const mkey = Math.round(16 * mlit) + (mo.el < 0.5 ? 0 : 100);
+  const mkey = Math.round(16 * mlit) + (mo.el < 0.5 ? 0 : 100) + 1000 * skyEvNow.S + (skyEvNow.lunarTau >= 0 ? 100000 : 0);   // (Beta 0.1.6.3: + the shadow)
   if (mkey !== moonDrawn) drawMoon(mkey);
   sun.material.color.setRGB(1, 0.95 - dusk * 0.25, 0.7 - dusk * 0.35);
+  const skey = Math.round(16 * eq) + (skyEvNow.solarTau >= 0 ? 100 : 0);   // (Beta 0.1.6.3: the moon's dark side over the sun)
+  if (skey !== sunDrawn) drawSun(skey);
+  if (skyEvNow.totality) sunGlow.material.color.setHex(0xe8f0ff); else sunGlow.material.color.setHex(0xffd27a);
   moon.material.opacity = 1 - day * 0.7;
   moonGlow.material.opacity = 0.12 * (1 - day);
   const veil = weatherVeil();   // (Beta 0.1.6.2: behind thick cloud, sun, moon and stars fade away)
-  sun.material.opacity = veil; sunGlow.material.opacity = 0.25 * veil; moon.material.opacity *= veil; moonGlow.material.opacity *= veil;
+  sun.material.opacity = veil; sunGlow.material.opacity = (skyEvNow.totality ? 0.7 : 0.25) * veil; moon.material.opacity *= veil; moonGlow.material.opacity *= veil;
   if (veil <= 0) sun.visible = sunGlow.visible = moon.visible = moonGlow.visible = false;
   stars.position.copy(cam);
   // stars stay fixed in place; they start appearing halfway through sunset (sun on the horizon, day ≈ 0.43)
   // and are gone again by the middle of sunrise
   stars.material.opacity = (1 - smooth(0.12, 0.44, day)) * veil;
   stars.visible = stars.material.opacity > 0;
+  skyExtras(day, veil);   // (Beta 0.1.6.3: meteor showers, Earthlike auroras)
 
   // clouds: drift slowly, follow the player in whole pattern-sized steps, tint with the time of day
   cloudDrift += dt * CLOUD.speed;
@@ -9436,6 +9896,7 @@ function updateSky(dt) {
   tmpColor.setRGB(1, 1, 1).multiplyScalar(0.02 + 0.98 * day).lerp(SKY_DUSK, dusk * 0.35);
   cloudMat.color.copy(tmpColor);
   weatherClouds(day);   // (Beta 0.1.6.2)
+  earthClouds(day, dusk);   // (Beta 0.1.6.3: Earthlike's 3D clouds, which hide today's)
 }
 
 // textures are drawn crisp: sharp square pixels
@@ -13218,6 +13679,7 @@ function cowThink(m, dt) {
     const want = Math.min(1, Math.max(0, 1 - m.near / COW.crowdedAt));
     m.room = m.room < 0 ? want : m.room + (want - m.room) * 0.05;
   }
+  if (m.settled) { if (m.mate) m.mateFor -= dt; m.state = 'idle'; return true; }   // (Beta 0.1.6.3: stands still in totality; the timers above go on)
   // grazing: head down for a moment, then the grass is eaten
   if (m.grazing > 0) {
     m.state = 'idle';
@@ -13459,6 +13921,11 @@ function animalThink(m, dt) {
   if (m.baby > 0 && (m.baby -= dt) <= 0) { m.baby = 0; m.health = MOB_TYPES[m.type].health; setVariant(m, 0); }
   if (m.milky > 0) m.milky = Math.max(0, m.milky - dt);
   if (m.eggIn > 0 && (m.eggIn -= dt) <= 0) { m.eggIn = 0; layEgg(m); }
+  if (m.settled) {   // (Beta 0.1.6.3: stands still in totality; the timers above go on, a bear's hunt stops)
+    if (m.mate) m.mateFor -= dt;
+    if (m.hungerIn > 0) m.hungerIn -= dt;
+    m.prey = null; m.state = 'idle'; return true;
+  }
   const bx = Math.floor(m.x), by = Math.floor(m.y), bz = Math.floor(m.z);
   // the animals' own work, on their own timers
   if (m.type === 'chicken' && grown) chickenWork(m, dt, bx, by, bz);
@@ -13767,17 +14234,31 @@ function updateHearts(dt) {
     h.s.material.opacity = f < 0.7 ? 1 : 1 - (f - 0.7) / 0.3;
   }
 }
-let mobSpawnTimer = 0;
+let mobSpawnTimer = 0, mobBloodTries = 0;
 function updateMobs(dt) {
   updateHearts(dt);
   // keep a few Dans around the player: spawn out of the way, forget ones that wandered far off
   mobSpawnTimer -= dt;
   // (when you've joined someone else's game, their game runs the mobs and yours just shows them)
-  if (mobSpawnTimer <= 0 && buildQueue && buildDone >= buildQueue.length && !Net.client) {
-    mobSpawnTimer = 3;
+  // (Beta 0.1.6.3, S3) a blood moon night at your place: the hostile monsters that come out in the dark or at night get bloodSpawn
+  // times their limit, and that many tries of theirs every 3 s (the others keep one)
+  const ready = buildQueue && buildDone >= buildQueue.length && !Net.client;
+  const blood = ready && !!MOON0 && bloodNightAt(worldClock, MOON0, player.z, EARTH, WZ), bloody = T => !!T.hostile && (!!T.dark || !!T.night);
+  if (blood && mobSpawnTimer > 0 && mobBloodTries < SKYEV.bloodSpawn - 1 && mobSpawnTimer <= 3 * (1 - (mobBloodTries + 1) / SKYEV.bloodSpawn)) {
+    mobBloodTries++;
+    for (const type in MOB_TYPES) {
+      const T = MOB_TYPES[type];
+      if (!(window.MODELS || {})[type] || !bloody(T) || mobs.filter(m => m.type === type).length >= T.max * SKYEV.bloodSpawn) continue;
+      if (T.night && skyDay > 0.3) continue;
+      const first = !mobs.length, sp = T.dark || T.deep ? findDarkSpot(first ? 12 : 24, first ? 30 : 56, T.deep) : findMobSpot(first ? 8 : 24, first ? 30 : 56);
+      if (sp) spawnMob(type, ...sp);
+    }
+  }
+  if (mobSpawnTimer <= 0 && ready) {
+    mobSpawnTimer = 3; mobBloodTries = 0;
     for (const type in MOB_TYPES) {
       if (!(window.MODELS || {})[type]) continue;
-      if (mobs.filter(m => m.type === type).length < MOB_TYPES[type].max) {
+      if (mobs.filter(m => m.type === type).length < MOB_TYPES[type].max * (blood && bloody(MOB_TYPES[type]) ? SKYEV.bloodSpawn : 1)) {
         if (MOB_TYPES[type].night && skyDay > 0.3) continue;
         const first = !mobs.length;
         const T = MOB_TYPES[type];
@@ -13813,6 +14294,7 @@ function updateMobs(dt) {
       if (t.cow || t.animal || MW().who[m.type]) shelterCheck(m, dt);
       m.attackCool = Math.max(0, (m.attackCool || 0) - dt);
       if (t.animal) animalAlert(m, dt);   // (running from a bear, a deer from you, a bear guarding its cubs: see Animals)
+      m.settled = (t.cow || t.animal) && skyEvNow.totality && plainDayAt(m.x, m.z) > 0.3;   // (Beta 0.1.6.3, S6: see cowThink, animalThink)
       const pdist = Math.hypot(m.x - player.x, m.z - player.z);
       // (a boar or bear you've angered comes at you like a hostile mob, in survival)
       const hunting = (t.hostile || m.angry > 0) && gameMode === 'survival' && !player.fly && pdist < (t.sight || 24) && Math.abs(player.y - m.y) < 6;
@@ -17753,6 +18235,7 @@ function earthWorkerSource() {
     earthSpawn.toString(),
     earthPack.toString(),
     earthWeatherCells.toString(),
+    earthCloudCells.toString(),
     // (what the drawing calls: a tree's blocks as [x, y, z, id] in the order they went in, or null for none; whether a block is leaves)
     'self.__EARTH_PLAN_TREE = (name, x, y, z) => { const g = treeShape(name, x, y, z); if (!g.size) return null; const out = [];',
     '  for (const [i, id] of g) out.push([i % WX, Math.floor(i / (WX * WZ)), Math.floor(i / WX) % WZ, id]); return out; };',
@@ -17773,7 +18256,7 @@ function earthWorkerSource() {
     '      WY = 2 * P.Room; TRANSP = new Set(m.transp || []);',
     '      const t1 = performance.now(), stairs = P.FindStairs(new Set(m.skip || []));   // (Beta 0.1.5.5: the staircases, never near the chunks in skip)',
     '      P.SetStairs(stairs);',
-    '      postMessage({ kind: "plan", ms: Math.round(t1 - t0), stairMs: Math.round(performance.now() - t1), room: P.Room, planHash: P.PlanHash >>> 0, stairs, biome: P.Biome.slice(), cell: P.Cell, n: P.N, wx: earthWeatherCells(P, m.size, ' + NUMBERS.WEATHER.cell + '), wind: { n: P.N, cell: P.Cell, a: [P.WX, P.WZ, P.MX, P.MZ].map(a => Float64Array.from(a)) }, ...(m.share ? { from: P.__export() } : {}) });',
+    '      postMessage({ kind: "plan", ms: Math.round(t1 - t0), stairMs: Math.round(performance.now() - t1), room: P.Room, planHash: P.PlanHash >>> 0, stairs, biome: P.Biome.slice(), cell: P.Cell, n: P.N, wx: earthWeatherCells(P, m.size, ' + NUMBERS.WEATHER.cell + '), cg: earthCloudCells(P, m.size, ' + NUMBERS.WEATHER.cell + ', ' + JSON.stringify(NUMBERS.CLOUDS.lift) + '), wind: { n: P.N, cell: P.Cell, a: [P.WX, P.WZ, P.MX, P.MZ].map(a => Float64Array.from(a)) }, ...(m.share ? { from: P.__export() } : {}) });',
     '    } else if (m.kind === "testoff") { P.SetTestOff(m.off);',
     '    } else if (m.kind === "spawn") {',
     '      const [x, z] = earthSpawn(P); postMessage({ kind: "spawn", x, z });',
@@ -18310,7 +18793,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   }
   HOTBAR[act] = keep;
   table('numbers', { STACK_MAX, SMELT_TIME, BURN_TIMES, FARM, CROPS: CROP, SAPLING, DURABILITY, ARMOR_DURABILITY, ARMOR_SHARE, PICK_TIER, STRATA_PICKAXE, PICK_STAGES,
-    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER });
+    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS });
   // smelting: the fuel and the smelts by key, in the Kiln's and Foundry's order (the deep layers' smelts, tall: true, are
   // in SMELTS only while tall worlds are on, so they're also checked on their own against the strata)
   const S = D.smelting, key = id => blockKey(id) || `(no block ${id})`, sd = [];

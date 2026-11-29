@@ -81,7 +81,7 @@ public partial class Main
 	public class Limb { public Node3D Pivot, Lower; public float Phase; }
 	readonly List<Mob> mobList = new();
 	static readonly bool walkInPlace = OS.GetCmdlineUserArgs().Contains("--walkinplace");   // (test: mobs walk on the spot)
-	Node3D mobRoot; float mobSpawnTimer; int mobCount;
+	Node3D mobRoot; float mobSpawnTimer; int mobCount; bool bloodHalfDone;   // (Beta 0.1.6.3: a blood moon night's extra try done this pass)
 	static Dictionary<string, (JsonElement json, string folder)> models;
 	static readonly Dictionary<string, Texture2D> mobTex = new();
 	static Shader itemShader;
@@ -739,26 +739,40 @@ public partial class Main
 		}
 		return best;
 	}
+	// each mob type in turn, up to its limit (on a blood moon night the hostile dark and night spawners' limit is bloodSpawn
+	// times as big; bloodOnly: just them, the blood moon night's extra try)
+	void SpawnMonsters(bool bloodOnly)
+	{
+		foreach (var (type, t) in MobTypes)
+		{
+			if (!models.ContainsKey(type) || (t.Night && sky.SkyDay > 0.3f)) continue;
+			if (bloodOnly && !BloodSpawner(t)) continue;
+			if (mobList.Count(m => m.Type == type) < SpawnLimit(type, t))
+			{
+				bool first = mobList.Count == 0;
+				if ((t.Dark || t.Deep ? FindDarkSpot(first ? 12 : 24, first ? 30 : 56, t.Deep) : FindMobSpot(first ? 8 : 24, first ? 30 : 56)) is { } s) SpawnMob(type, s.X, s.Y, s.Z);
+			}
+		}
+	}
+	bool BloodSpawner(MobType t) => sky.BloodHere && t.Hostile && (t.Dark || t.Night);
+	int SpawnLimit(string type, MobType t) => t.Max * (BloodSpawner(t) ? Nums.N.SKYEVENTS.bloodSpawn : 1);
+	// (Beta 0.1.6.3) an animal settles during a total solar eclipse's totality, where the sun was up
+	bool Settled(Mob m) => sky.Totality && (world.Lazy ? sky.PlainDayAt(true, m.Z, World.WZ) : sky.PlainDay) > 0.3f;
 	static float Turn(float from, float to) => MathF.Atan2(MathF.Sin(to - from), MathF.Cos(to - from));
 
 	void UpdateMobs(float dt)
 	{
 		// keep a few around you: spawn out of the way, forget ones that wandered far off
-		if ((mobSpawnTimer -= dt) <= 0 && dirty.Count == 0 && !HasArg("--nomobs") && !netClient)   // (a joined game shows the host's mobs)
+		bool canSpawn = dirty.Count == 0 && !HasArg("--nomobs") && !netClient;   // (a joined game shows the host's mobs)
+		if ((mobSpawnTimer -= dt) <= 0 && canSpawn)
 		{
-			mobSpawnTimer = 3;
+			mobSpawnTimer = 3; bloodHalfDone = false;
 			if (models.ContainsKey("cow")) SpawnCows();
 			SpawnAnimals();
-			foreach (var (type, t) in MobTypes)
-			{
-				if (!models.ContainsKey(type) || (t.Night && sky.SkyDay > 0.3f)) continue;
-				if (mobList.Count(m => m.Type == type) < t.Max)
-				{
-					bool first = mobList.Count == 0;
-					if ((t.Dark || t.Deep ? FindDarkSpot(first ? 12 : 24, first ? 30 : 56, t.Deep) : FindMobSpot(first ? 8 : 24, first ? 30 : 56)) is { } s) SpawnMob(type, s.X, s.Y, s.Z);
-				}
-			}
+			SpawnMonsters(false);
 		}
+		// (Beta 0.1.6.3) a blood moon night: the hostile monsters that spawn in the dark get a second try halfway through
+		else if (sky.BloodHere && !bloodHalfDone && mobSpawnTimer <= 1.5f && canSpawn) { bloodHalfDone = true; BloodTries++; SpawnMonsters(true); }
 		var P = player.Pos;
 		foreach (var m in mobList.ToArray())
 		{
@@ -937,7 +951,7 @@ public partial class Main
 			var dtint = sky.DayTint; var tc = new Vector3(1, 0.82f, 0.58f) * Math.Max(m.Torch, HeldLightAt(new Vector3(m.X, m.Y + 0.8f, m.Z)));
 			var light = new Vector3(Math.Max(dtint.X * m.Sky, tc.X), Math.Max(dtint.Y * m.Sky, tc.Y), Math.Max(dtint.Z * m.Sky, tc.Z));
 			// glow: lights himself up, so he shows at full brightness in the dark (fades in as night falls)
-			if (t.Glow) { float gl = 1 - sky.SkyDay; light = new Vector3(Math.Max(light.X, gl), Math.Max(light.Y, gl), Math.Max(light.Z, gl)); }
+			if (t.Glow) { float gl = 1 - sky.LookDay; light = new Vector3(Math.Max(light.X, gl), Math.Max(light.Y, gl), Math.Max(light.Z, gl)); }
 			if (t.Faint > 0) light = new Vector3(Math.Max(light.X, t.Faint), Math.Max(light.Y, t.Faint), Math.Max(light.Z, t.Faint));
 			// burning: in daylight with open sky straight above its head (and not in water). The host's game does the damage.
 			int hx = (int)MathF.Floor(m.X), hz = (int)MathF.Floor(m.Z);

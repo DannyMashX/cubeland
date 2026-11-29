@@ -741,6 +741,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			if (Input.IsPhysicalKeyPressed(Key.Up)) player.Pitch = Math.Min(1.55f, player.Pitch + turn * 0.75f);
 			if (Input.IsPhysicalKeyPressed(Key.Down)) player.Pitch = Math.Max(-1.55f, player.Pitch - turn * 0.75f);
 		}
+		FaceSkyTest();   // (test, Beta 0.1.6.3: --facesky=, --holdclock)
 		cam.Position = player.EyePos;
 		cam.Rotation = new Vector3(player.Pitch, player.Yaw, 0);
 		Panorama(dt);
@@ -914,7 +915,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			Sound.I?.Underwater(under);
 		}
 		// night music comes on once it's properly dark, and goes back to day music once it's light again
-		nightMusic = nightMusic ? sky.SkyDay < 0.5f : sky.SkyDay < 0.12f;
+		nightMusic = nightMusic ? sky.PlainDay < 0.5f : sky.PlainDay < 0.12f;   // (the sun's own daylight: an eclipse doesn't change it)
 		Sound.I?.Music(nightMusic ? "night" : "day");
 		if ((riverScan -= dt) <= 0) { riverScan = 0.5f; var (calm, rapid) = RiverHeard(); Sound.I?.River(calm, rapid); }   // (Beta 0.1.5.4: the river's sound)
 		if (Sound.I != null) Sound.I.Hushed = NearStair();
@@ -947,9 +948,13 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 	// (test, --mixtest: the world as it stands, every block's full id in index order, as an FNV-1a fingerprint; and the changed blocks)
 	// (gen 4: over the 7 x 7 chunk columns round the plan's start, EarthSpawn's column, clamped to the map: y, then z, then x over
 	// the box's blocks; grown first, so both editions read the same land. A column not grown would read Bedrock.)
+	CloudField mixClouds;   // (Beta 0.1.6.3: the CLOUDNOW line's own field)
 	void MixLive(int n)
 	{
 		if (world.Weather is { } mw) { var wr = mw.Now(World.WX / 2, World.WZ / 2, sky.Clock); GD.Print($"WEATHERNOW {wr.Kind} {wr.R} {Weather.Minute(sky.Clock)}"); }   // (Beta 0.1.6.2)
+		// (Beta 0.1.6.3) the clouds over the world's middle and the nearest moons, at the minute's start
+		if (world.Weather is { } cw && world.Lazy && world.Plan != null) mixClouds ??= new CloudField(cw, world.Plan);
+		GD.Print(CloudField.NowLine(mixClouds, World.WX, World.WZ, sky.Clock, sky.Seed));
 		var sw = System.Diagnostics.Stopwatch.StartNew(); uint h = 2166136261;
 		if (world.Lazy)
 		{

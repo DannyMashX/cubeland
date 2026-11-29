@@ -35,12 +35,16 @@ public partial class Main
 		if (args.FirstOrDefault(a => a.StartsWith("--resave=")) is { } rs) { Resave(rs[9..]); any = true; }
 		if (args.Contains("--packtest")) { PackTest(); any = true; }
 		if (args.Contains("--clocktest")) { Sky.ClockTest(); any = true; }
+		if (args.Contains("--skytest")) { Sky.SkyTest(); any = true; }   // (Beta 0.1.6.3: see Sky.Events.cs)
+		if (args.Contains("--cloudtest")) { CloudField.CloudTest(); any = true; }   // (Beta 0.1.6.3: see Clouds.cs)
+		if (args.Contains("--cloudnowtest")) { CloudField.CloudNowTest(); any = true; }   // (Beta 0.1.6.3: the mixed games' CLOUDNOW line)
+		if (args.Contains("--stormtest")) { CloudField.StormTest(); any = true; }   // (Beta 0.1.6.3: cloud draft 3b's storm tops)
 		if (args.Contains("--weathertest")) { WeatherTest(); any = true; }   // (Beta 0.1.6.2: see Main.WeatherTest.cs)
 		return any;
 	}
 	// (Beta 0.1.6.1) the place the sky is drawn for: yours (in an Earthlike world the seasons reach it by its distance from the equator)
 	bool clockArgDone;
-	void SetSkyPlace() { var (k, south) = Sky.PlaceOf(world != null && world.Lazy, player?.Pos.Z ?? 0, World.WZ); sky.PlaceK = k; sky.PlaceSouth = south; sky.Seed = world != null ? unchecked((int)world.Gen.Seed) : 0; }
+	void SetSkyPlace() { var (k, south) = Sky.PlaceOf(world != null && world.Lazy, player?.Pos.Z ?? 0, World.WZ); sky.PlaceK = k; sky.PlaceSouth = south; sky.PlaceEarth = world != null && world.Lazy; sky.PlaceLat = World.WZ > 0 ? Math.Abs((player?.Pos.Z ?? 0) - World.WZ / 2.0) / (World.WZ / 2.0) : 0; sky.Seed = world != null ? unchecked((int)world.Gen.Seed) : 0; }
 
 	// (testing) pieces packed as block + 8192 x group, and saves' old packing (block + 4096 x group, or "Pg": 8192 only when a
 	// piece's block is 4096 or more): see World.GroupMul

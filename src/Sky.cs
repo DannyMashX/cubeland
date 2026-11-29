@@ -59,7 +59,8 @@ public partial class Sky : Node3D
 		return Smooth(-0.18f, 0.22f, sunDir.Y);
 	}
 	// daylight at another place (a friend far south in an Earthlike world gets their own nights)
-	public float SkyDayAt(bool earthlike, double z, int worldZ) { var (k, s) = PlaceOf(earthlike, z, worldZ); return DayCurve(Fraction(Clock, k, s)); }
+	public float SkyDayAt(bool earthlike, double z, int worldZ) => Totality ? 0 : PlainDayAt(earthlike, z, worldZ);   // (Beta 0.1.6.3: 0 in totality)
+	public float PlainDayAt(bool earthlike, double z, int worldZ) { var (k, s) = PlaceOf(earthlike, z, worldZ); return DayCurve(Fraction(Clock, k, s)); }
 	public long Day => DayOf(Clock);
 	// ---- The moon's own path (Beta 0.1.6.1): it falls behind the sun by a whole turn every moonDays days (el, its elongation, in
 	// turns: 0 new, 0.5 full), its path leans off the sun's by a lean that turns every nodeDays days (node), and its distance
@@ -149,6 +150,15 @@ public partial class Sky : Node3D
 		set { long day = Day; Clock = day * DayLength + SecondsAt(value, day, PlaceK, PlaceSouth); }   // (moves the time within today; the date stays)
 	}
 	public float SkyDay = 1;                    // 0 at night, 1 in full day
+	// (Beta 0.1.6.3) SkyDay is the daylight gameplay reads (spawning, night mobs, burning): 0 during a total solar eclipse's
+	// totality. PlainDay is the sun's own (music, the eerie, how bright it is where you stand), LookDay the daylight that's drawn
+	// (darkened by an eclipse). Ev: the eclipses now (worked out once a second); BloodHere: a blood moon night where you are
+	public float PlainDay = 1, LookDay = 1;
+	public SkyEvents Ev; public bool BloodHere; long evSec = long.MinValue;
+	public bool Totality => Ev.Totality;
+	public Vector3 SunDirNow, MoonDirNow;   // (where they are in the sky, for tests)
+	// (Beta 0.1.6.3) today's flat clouds are hidden while Earthlike's 3D ones show (Clouds3D.cs), which take their tint
+	public bool FlatClouds = true; public Color CloudTint = Colors.White;
 	public Vector3 DayTint = Vector3.One;
 	public Color Now;                           // the sky colour right now
 	static readonly Color SkyDayC = new(0x8ec9ffff), SkyNight = new(0, 0, 0), SkyDusk = new(0xff7a38ff);
@@ -185,6 +195,7 @@ public partial class Sky : Node3D
 	public override void _Ready()
 	{
 		sun = Body(new Color(0xfff2b0ff), 70);
+		sun.MaterialOverride = Mat(new Color(0xfff2b0ff), -2, "sun");   // (Beta 0.1.6.3: an eclipse's bite is drawn on it)
 		sunGlow = Body(new Color(0xffd27aff), 120, 0.25f);
 		moon = Body(new Color(0xdde4f0ff), 100);
 		moon.MaterialOverride = Mat(new Color(0xdde4f0ff), -1, "moon");   // (its phase is drawn on it; drawn after the sun, so it can cover it)
@@ -201,6 +212,7 @@ public partial class Sky : Node3D
 		var sm = new ArrayMesh(); sm.AddSurfaceFromArrays(Mesh.PrimitiveType.Points, arr);
 		stars = new MeshInstance3D { Mesh = sm, MaterialOverride = Mat(Colors.White, -3, "stars"), ExtraCullMargin = 2000 };
 		AddChild(stars);
+		SetupEventLooks();   // (Beta 0.1.6.3: meteors and auroras)
 		// clouds: one repeating pattern; a 3x3 grid of copies follows you, so the sky never runs out
 		var cm = CloudMesh(CloudCoverage); cloudMat = Mat(new Color(1, 1, 1, 0.85f), 2, "clouds");
 		for (int i = 0; i < 9; i++) { var c = new MeshInstance3D { Mesh = cm, MaterialOverride = cloudMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(c); clouds.Add(c); }
@@ -245,9 +257,13 @@ public partial class Sky : Node3D
 		Clock += dt;
 		float ang = TimeOfDay * MathF.PI * 2;
 		var sunDir = new Vector3(MathF.Cos(ang), MathF.Sin(ang), 0.25f).Normalized();   // rises in the east (+x), sets in the west
-		float height = sunDir.Y;
-		float day = Smooth(-0.18f, 0.22f, height);
-		SkyDay = day;
+		float height = sunDir.Y; SunDirNow = sunDir;
+		float day0 = Smooth(-0.18f, 0.22f, height);
+		long sec = (long)Math.Floor(Clock);
+		if (sec != evSec) { evSec = sec; Ev = EventsAt(Clock, Seed); BloodHere = BloodNight(Clock, Seed, PlaceK, PlaceSouth); }
+		PlainDay = day0; SkyDay = Ev.Totality ? 0 : day0;
+		float q = Ev.Q / 1024f, day = day0 * (1 - (float)EN.eclipseDark * q * q * q * q);   // (Beta 0.1.6.3: what's drawn)
+		LookDay = day;
 		float dusk = MathF.Pow(Math.Max(0, 1 - MathF.Abs(height) / 0.35f), 1.5f) * 0.9f;   // orange glow around sunrise and sunset
 		Now = SkyNight.Lerp(SkyDayC, day).Lerp(SkyDusk, dusk * (0.4f + 0.6f * day));
 		// blocks fade to pitch black at night (only torches light things up)
@@ -256,24 +272,31 @@ public partial class Sky : Node3D
 		// music) never sees it
 		double el0 = MoonEl; float lit = MoonLit(el0); var ml = CN.moonlight;
 		float moonUp = Smooth(-0.05f, 0.1f, MoonDir(ang, el0, Node(Clock, Seed)).Y);   // (only while the moon is up)
-		if (ml is { Length: 3 }) DayTint += new Vector3(ml[0], ml[1], ml[2]) * lit * (1 - day) * moonUp;
+		// (Beta 0.1.6.3) a little brighter the closer the moon is (a big moon); gone in the land's shadow (a lunar eclipse)
+		float big = 1 + (float)(EN.bigLight * (MoonScale(Anom(Clock, Seed)) - 1) / CN.moonBig), unshadowed = 1 - Ev.S / 16f;
+		if (ml is { Length: 3 }) DayTint += new Vector3(ml[0], ml[1], ml[2]) * lit * (1 - day) * moonUp * big * unshadowed;
 		RenderingServer.GlobalShaderParameterSet("day_tint", DayTint);
 
 		var c = cam.GlobalPosition; var face = cam.GlobalBasis;
 		void Place(MeshInstance3D m, Vector3 dir, float dist) { m.GlobalPosition = c + dir * dist; m.GlobalBasis = face; }
 		Place(sun, sunDir, SkyDist); Place(sunGlow, sunDir, SkyDist + 5);
 		double el = MoonEl; var moonDir = MoonDir(ang, el, Node(Clock, Seed)); float msc = MoonScale(Anom(Clock, Seed));
-		Place(moon, moonDir, SkyDist - 20); Place(moonGlow, moonDir, SkyDist - 15);   // (a little nearer than the sun, so it can pass in front)
+		MoonDirNow = moonDir; Place(moon, moonDir, SkyDist - 20); Place(moonGlow, moonDir, SkyDist - 15);   // (a little nearer than the sun, so it can pass in front)
 		moon.Scale = moonGlow.Scale = Vector3.One * msc;
 		sun.Visible = sunGlow.Visible = height > -0.2f;
 		moon.Visible = moonGlow.Visible = moonDir.Y > -0.2f;
 		float seen = 1 - Math.Clamp(Hide, 0, 1);   // (Beta 0.1.6.2: behind thick cloud)
-		((ShaderMaterial)sun.MaterialOverride).SetShaderParameter("color", new Color(1, 0.95f - dusk * 0.25f, 0.7f - dusk * 0.35f, seen));
-		((ShaderMaterial)sunGlow.MaterialOverride).SetShaderParameter("color", new Color(0xffd27aff) { A = 0.25f * seen });
+		var sunM = (ShaderMaterial)sun.MaterialOverride;
+		sunM.SetShaderParameter("color", new Color(1, 0.95f - dusk * 0.25f, 0.7f - dusk * 0.35f, seen));
+		// (Beta 0.1.6.3) a solar eclipse: whole columns covered, in from the right, out past the left; in totality a pale ring
+		sunM.SetShaderParameter("cover_cols", MathF.Round(16 * Ev.Q / 1024f)); sunM.SetShaderParameter("from_right", Ev.SolarTau < 0 ? 1f : 0f);
+		((ShaderMaterial)sunGlow.MaterialOverride).SetShaderParameter("color", Ev.Totality ? new Color(0xe8f0ffff) { A = 0.7f * seen } : new Color(0xffd27aff) { A = 0.25f * seen });
 		var mm = (ShaderMaterial)moon.MaterialOverride;
 		mm.SetShaderParameter("color", new Color(0xdde4f0ff) { A = (1 - day * 0.7f) * seen });
 		mm.SetShaderParameter("lit_cols", MathF.Round(16 * lit)); mm.SetShaderParameter("from_right", el < 0.5 ? 1f : 0f); mm.SetShaderParameter("dark_alpha", 1 - day);
-		((ShaderMaterial)moonGlow.MaterialOverride).SetShaderParameter("color", new Color(0xaab8e0ff) { A = 0.12f * (1 - day) * lit * seen });
+		// (Beta 0.1.6.3) a lunar eclipse: the land's shadow over whole columns, in from the left, out past the right; all of it a blood moon
+		mm.SetShaderParameter("shadow_cols", (float)Ev.S); mm.SetShaderParameter("shadow_left", Ev.LunarTau < 0 ? 1f : 0f);
+		((ShaderMaterial)moonGlow.MaterialOverride).SetShaderParameter("color", new Color(0xaab8e0ff) { A = 0.12f * (1 - day) * lit * seen * unshadowed });
 		stars.GlobalPosition = c;
 		float sa = (1 - Smooth(0.12f, 0.44f, day)) * seen;
 		stars.Visible = sa > 0;
@@ -284,8 +307,9 @@ public partial class Sky : Node3D
 		if (qc != builtCover) { builtCover = qc; var nm = CloudMesh(qc); foreach (var cl in clouds) cl.Mesh = nm; }
 		float P = CloudGrid * CloudCell;
 		float ox = MathF.Floor((c.X - cloudDrift) / P) * P + cloudDrift - P, oz = MathF.Floor(c.Z / P) * P - P;
-		for (int i = 0; i < 9; i++) clouds[i].Position = new Vector3(ox + (i % 3) * P, CloudY, oz + (i / 3) * P);
+		for (int i = 0; i < 9; i++) { clouds[i].Position = new Vector3(ox + (i % 3) * P, CloudY, oz + (i / 3) * P); clouds[i].Visible = FlatClouds; }
 		var ct = new Color(1, 1, 1) * (0.02f + 0.98f * day); ct = ct.Lerp(SkyDusk, dusk * 0.35f) * CloudShade; ct.A = 0.85f * (1 - Math.Clamp(CloudFade, 0, 1));
-		cloudMat.SetShaderParameter("color", ct);
+		cloudMat.SetShaderParameter("color", ct); CloudTint = ct;
+		TickEventLooks(c, day, seen);   // (Beta 0.1.6.3: meteors and auroras)
 	}
 }
