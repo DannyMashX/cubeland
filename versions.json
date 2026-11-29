@@ -3,9 +3,15 @@
         "version":  "Beta 0.1.6.2",
         "folder":  "beta-0.1.6.2",
         "date":  "2026-11-29",
-        "notes":  "Small fixes and tweaks",
+        "notes":  "New: Weather. Every world now has rain, snow, thunderstorms, fog, blizzards and sandstorms, coming and going with the place and the season. The clouds thicken and grey before rain, and lightning flashes in storms (it\u0027s only for looks: it can\u0027t hurt you or set anything alight).",
         "changes":  [
-                        "Small fixes and tweaks"
+                        "New: Weather. Every world now has rain, snow, thunderstorms, fog, blizzards and sandstorms, coming and going with the place and the season. The clouds thicken and grey before rain, and lightning flashes in storms (it\u0027s only for looks: it can\u0027t hurt you or set anything alight).",
+                        "New: Rain waters open farmland. Tilled soil with nothing over it stays wet for 10 minutes after the rain stops.",
+                        "New: Animals look for shelter under a roof or trees nearby in heavy rain and storms. Ducks enjoy the rain.",
+                        "New: Sandstorms and blizzards slow you down when you walk into the wind.",
+                        "New: A Weather setting (Settings, Video): Full, Simple or Off. Off hides the weather and its sounds; it still waters crops and sends animals to shelter.",
+                        "Changed: Zombies and Skeletons don\u0027t burn in daylight while it\u0027s raining or snowing.",
+                        "Fixed: The Clock no longer shows the sun under the ground at night; the moon now shows in its sky at night, sunrise and sunset."
                     ]
     },
     {
