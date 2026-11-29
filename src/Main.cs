@@ -747,6 +747,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		if (!cam.IsInsideTree()) return;   // (the scene is being swapped for another world)
 		SetSkyPlace();
 		sky.Tick(dt, cam);
+		TickWeather(dt);
 		UpdateSkyAndWater(dt);
 		UpdateHealth(dt);
 		if (moving) { UpdateStairs(); UpdateEerie(dt); }
@@ -948,6 +949,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 	// the box's blocks; grown first, so both editions read the same land. A column not grown would read Bedrock.)
 	void MixLive(int n)
 	{
+		if (world.Weather is { } mw) { var wr = mw.Now(World.WX / 2, World.WZ / 2, sky.Clock); GD.Print($"WEATHERNOW {wr.Kind} {wr.R} {Weather.Minute(sky.Clock)}"); }   // (Beta 0.1.6.2)
 		var sw = System.Diagnostics.Stopwatch.StartNew(); uint h = 2166136261;
 		if (world.Lazy)
 		{
@@ -1377,6 +1379,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			Check("the river itself never changes on its own (the trough is still all its water)", Enumerable.Range(1, 58).All(k => world.GetBlock(x0 + k, y0 + 1, z0) == R + 2 && world.GetBlock(x0 + k, y0 + 2, z0 - 2) == R + 2));
 			player.Pos = new Vector3(x0 + 30.5f, y0 + 9, z0 - 10.5f); player.Vel = Vector3.Zero;
 		}
+		if (args.Contains("--weatherplay")) WeatherPlayTick();   // (test, Beta 0.1.6.2: Main.WeatherPlay.cs)
 		if (args.Contains("--earthrecipes") && !earthRecipesTested && !menuOpen && shotTimer > 0.3f) EarthRecipeTest();   // (test, Beta 0.1.6.0: Main.Recipes.cs)
 		if (args.Contains("--earthlife") && !earthLifeTested && !menuOpen && shotTimer > 0.3f)
 		{   // (test, Beta 0.1.5.5: animals in an Earthlike world)

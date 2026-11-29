@@ -96,6 +96,7 @@ public partial class Main
 			float want = Math.Clamp(1 - m.Near / (float)CrowdedAt, 0, 1);
 			m.Room = m.Room < 0 ? want : m.Room + (want - m.Room) * 0.05f;
 		}
+		ShelterUpdate(m, dt);   // (Beta 0.1.6.2: called to shelter from the weather? See Main.Shelter.cs)
 		// grazing: head down for a moment, then the grass is eaten
 		if (m.Grazing > 0)
 		{
@@ -127,6 +128,7 @@ public partial class Main
 				if (other != null) { m.Mate = other; other.Mate = m; m.MateFor = other.MateFor = 20; m.Grazing = other.Grazing = 0; return true; }
 			}
 		}
+		if (ShelterMove(m, dt)) return true;   // (Beta 0.1.6.2: going to shelter, or standing in it)
 		// a calf keeps near a grown cow
 		if (m.Baby > 0)
 		{

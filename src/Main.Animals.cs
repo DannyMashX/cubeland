@@ -180,6 +180,7 @@ public partial class Main
 		if (m.Type == "chicken" && grown) ChickenWork(m, dt, bx, by, bz);
 		if (m.Type == "deer") DeerWork(m, dt, bx, by, bz);
 		if (m.Type == "bear" && grown && BearHunt(m, dt)) return true;
+		ShelterUpdate(m, dt);   // (Beta 0.1.6.2: called to shelter from the weather? See Main.Shelter.cs)
 		// foraging: head down for a moment, then its good done (see ForageDone)
 		if (m.Grazing > 0)
 		{
@@ -188,7 +189,7 @@ public partial class Main
 			return true;
 		}
 		// a duck: keeps to the water
-		if (m.Type == "duck" && DuckWater(m, dt)) return true;
+		if (m.Type == "duck" && !m.Sheltering && DuckWater(m, dt)) return true;
 		// looking for a mate (grown, happy, not crowded, with room in the chunk for young)
 		if (m.Mate is { } mate)
 		{
@@ -206,6 +207,7 @@ public partial class Main
 				if (other != null) { m.Mate = other; other.Mate = m; m.MateFor = other.MateFor = 20; m.Grazing = other.Grazing = 0; return true; }
 			}
 		}
+		if (ShelterMove(m, dt)) return true;   // (Beta 0.1.6.2: going to shelter, or standing in it)
 		// the young keep near a grown one of their kind
 		if (!grown)
 		{

@@ -158,6 +158,10 @@ public partial class Sky : Node3D
 	ShaderMaterial cloudMat;
 	float cloudDrift;
 	static float CloudY => World.Lift + 150; const float CloudCell = 12, CloudThick = 4, CloudSpeed = 1.2f, CloudCoverage = 0.42f; const int CloudGrid = 48;
+	// (Beta 0.1.6.2, set by the weather: Main.Weather.cs) how much of the sky today's clouds cover (0.42 on a clear day), how dark
+	// they are (1 white), and how hidden the sun, moon and stars are behind thick cloud (0-1)
+	public float CloudCover = CloudCoverage, CloudShade = 1, Hide, CloudFade; float builtCover = CloudCoverage;   // (CloudFade: hidden by fog or dust, 0-1)
+	public static float CloudY0 => CloudY;
 
 	static float Smooth(float a, float b, float x) { float t = Math.Clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
 	static Func<double> SkyRng(int seed)
@@ -198,10 +202,10 @@ public partial class Sky : Node3D
 		stars = new MeshInstance3D { Mesh = sm, MaterialOverride = Mat(Colors.White, -3, "stars"), ExtraCullMargin = 2000 };
 		AddChild(stars);
 		// clouds: one repeating pattern; a 3x3 grid of copies follows you, so the sky never runs out
-		var cm = CloudMesh(); cloudMat = Mat(new Color(1, 1, 1, 0.85f), 2, "clouds");
+		var cm = CloudMesh(CloudCoverage); cloudMat = Mat(new Color(1, 1, 1, 0.85f), 2, "clouds");
 		for (int i = 0; i < 9; i++) { var c = new MeshInstance3D { Mesh = cm, MaterialOverride = cloudMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(c); clouds.Add(c); }
 	}
-	static ArrayMesh CloudMesh()
+	static ArrayMesh CloudMesh(float coverage)
 	{
 		int N = CloudGrid; var r = SkyRng(777);
 		// smooth wrapping noise: coarse random grid, blended, plus a bit of fine detail
@@ -213,7 +217,7 @@ public partial class Sky : Node3D
 			double fx = (double)x / N * C, fz = (double)z / N * C; int ix = (int)Math.Floor(fx), iz = (int)Math.Floor(fz);
 			double tx = Smooth(0, 1, (float)(fx - ix)), tz = Smooth(0, 1, (float)(fz - iz));
 			double v = (Cg(ix, iz) * (1 - tx) + Cg(ix + 1, iz) * tx) * (1 - tz) + (Cg(ix, iz + 1) * (1 - tx) + Cg(ix + 1, iz + 1) * tx) * tz;
-			filled[z * N + x] = v + (r() - 0.5) * 0.25 > 1 - CloudCoverage;
+			filled[z * N + x] = v + (r() - 0.5) * 0.25 > 1 - coverage;   // (the same pattern at any cover: more cover only adds cells)
 		}
 		bool At(int x, int z) => filled[((z + N) % N) * N + ((x + N) % N)];
 		var pos = new List<Vector3>(); var col = new List<Color>();
@@ -263,21 +267,25 @@ public partial class Sky : Node3D
 		moon.Scale = moonGlow.Scale = Vector3.One * msc;
 		sun.Visible = sunGlow.Visible = height > -0.2f;
 		moon.Visible = moonGlow.Visible = moonDir.Y > -0.2f;
-		((ShaderMaterial)sun.MaterialOverride).SetShaderParameter("color", new Color(1, 0.95f - dusk * 0.25f, 0.7f - dusk * 0.35f));
+		float seen = 1 - Math.Clamp(Hide, 0, 1);   // (Beta 0.1.6.2: behind thick cloud)
+		((ShaderMaterial)sun.MaterialOverride).SetShaderParameter("color", new Color(1, 0.95f - dusk * 0.25f, 0.7f - dusk * 0.35f, seen));
+		((ShaderMaterial)sunGlow.MaterialOverride).SetShaderParameter("color", new Color(0xffd27aff) { A = 0.25f * seen });
 		var mm = (ShaderMaterial)moon.MaterialOverride;
-		mm.SetShaderParameter("color", new Color(0xdde4f0ff) { A = 1 - day * 0.7f });
+		mm.SetShaderParameter("color", new Color(0xdde4f0ff) { A = (1 - day * 0.7f) * seen });
 		mm.SetShaderParameter("lit_cols", MathF.Round(16 * lit)); mm.SetShaderParameter("from_right", el < 0.5 ? 1f : 0f); mm.SetShaderParameter("dark_alpha", 1 - day);
-		((ShaderMaterial)moonGlow.MaterialOverride).SetShaderParameter("color", new Color(0xaab8e0ff) { A = 0.12f * (1 - day) * lit });
+		((ShaderMaterial)moonGlow.MaterialOverride).SetShaderParameter("color", new Color(0xaab8e0ff) { A = 0.12f * (1 - day) * lit * seen });
 		stars.GlobalPosition = c;
-		float sa = 1 - Smooth(0.12f, 0.44f, day);
+		float sa = (1 - Smooth(0.12f, 0.44f, day)) * seen;
 		stars.Visible = sa > 0;
 		((ShaderMaterial)stars.MaterialOverride).SetShaderParameter("color", new Color(1, 1, 1, sa));
 		// clouds: drift slowly, follow you in whole pattern-sized steps, tinted with the time of day
 		cloudDrift += dt * CloudSpeed;
+		float qc = MathF.Round(Math.Clamp(CloudCover, 0, 1) * 32) / 32;   // (Beta 0.1.6.2: the weather's cover, built again in steps of 1/32)
+		if (qc != builtCover) { builtCover = qc; var nm = CloudMesh(qc); foreach (var cl in clouds) cl.Mesh = nm; }
 		float P = CloudGrid * CloudCell;
 		float ox = MathF.Floor((c.X - cloudDrift) / P) * P + cloudDrift - P, oz = MathF.Floor(c.Z / P) * P - P;
 		for (int i = 0; i < 9; i++) clouds[i].Position = new Vector3(ox + (i % 3) * P, CloudY, oz + (i / 3) * P);
-		var ct = new Color(1, 1, 1) * (0.02f + 0.98f * day); ct = ct.Lerp(SkyDusk, dusk * 0.35f); ct.A = 0.85f;
+		var ct = new Color(1, 1, 1) * (0.02f + 0.98f * day); ct = ct.Lerp(SkyDusk, dusk * 0.35f) * CloudShade; ct.A = 0.85f * (1 - Math.Clamp(CloudFade, 0, 1));
 		cloudMat.SetShaderParameter("color", ct);
 	}
 }

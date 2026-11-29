@@ -402,6 +402,7 @@ public partial class World
 			}
 		}
 		ChunkTop[k] = Math.Min(WY, top);
+		RainForgetChunk(cx, cz);
 		var dirty = ColumnChunks(cx, cz, true);
 		if (torch) Relight(dirty);
 		ChunksChanged?.Invoke(dirty);
@@ -414,6 +415,7 @@ public partial class World
 		Blocks.DropColumn(cx, cz);
 		int k = cz * NCX + cx; ChunkTop[k] = 0;
 		for (int z = cz * CS; z < cz * CS + CS; z++) for (int x = cx * CS; x < cx * CS + CS; x++) { Heights[z * WX + x] = 0; SkyTop[z * WX + x] = -1; }
+		RainForgetChunk(cx, cz);
 		ChunksChanged?.Invoke(dirty);
 	}
 	// the chunks of a column up to its top (and, with sides, the chunks of the four columns beside it, whose faces it touches)
@@ -441,6 +443,7 @@ public partial class World
 		else if (!BurnsDown(old) || Cubeland.Blocks.B[old].Burn != Cubeland.Blocks.B[id].Burn) TorchBurn[i] = BurnTime(Cubeland.Blocks.B[id].Burn);
 		if (Cubeland.Blocks.Plain(id) == Cubeland.Blocks.ClayBallBlock) { if (Cubeland.Blocks.Plain(old) != Cubeland.Blocks.ClayBallBlock) Drying[i] = DryTime; } else Drying.Remove(i);
 		FarmChanged(i, old, id, false);
+		RainChanged(x, y, z, id);
 		BlockChanged?.Invoke(i, old, id, 0);
 		// keep the sky map up to date, and relight nearby chunks if what can see the sky changed
 		int col = z * WX + x;
@@ -501,6 +504,7 @@ public partial class World
 			int x = c % WX, z = c / WX;
 			SkyTop[c] = (short)ComputeSkyTop(x, z, WY - 1);   // (from the top: something built higher than the land grew is a roof too)
 			int y = WY - 1; while (y > 0 && Blocks.Get(x, y, z) == 0) y--; Heights[c] = y;
+			RainForget(c);
 		}
 		if (Torches.Count > 0) Relight(new HashSet<int>());
 	}

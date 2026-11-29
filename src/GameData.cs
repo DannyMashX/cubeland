@@ -54,7 +54,15 @@ public sealed class ClockNumbers
 public sealed class WeatherNumbers
 {
 	public int[] S24;
+	// (Beta 0.1.6.2) the weather (see Weather.cs and numbers.json's note)
+	public int cell, lattice, slowKnot, fastKnot, snowBelow, blizzardR, windyAt, stormR, stormWarm, stormChance, sandWindAt, calmBelow, fogHumid, lightRange, rainWetMinutes, biomesSwing;
+	public int[] drift, wetAt, cloudAt, daySwing, dawnFog, hills;
+	public WeatherSlow slow; public double slowEase, dim, grey; public WeatherView view;
 }
+public sealed class WeatherSlow { public double sandstorm, blizzard; }
+public sealed class WeatherView { public int[] fog, sand; public int blizzard; }
+// (Beta 0.1.6.2) mobs.json WEATHER: sheltering (R on the 0-1024 scale; who: most / storms / worst)
+public sealed class MobWeather { public int shelterAt, clearAt, shelterRange; public double giveUp, duckRainBoost; public Dictionary<string, string> who; }
 // saplings: the chance leaves drop theirs; growTime seconds a sapling takes on average, in growHits lucky ticks; the chance
 // one Bone Ash grows it at once
 public sealed class SaplingNumbers
@@ -125,7 +133,8 @@ public sealed class MobsData
 	public float LAYER_BOOST;
 	public GloomFadeNumbers GLOOM_FADE;
 	public CowNumbers COW;
-	public Dictionary<string, AnimalNumbers> ANIMALS;   // the six animals besides the cow (Farming & animals): see Main.Animals.cs
+	public Dictionary<string, AnimalNumbers> ANIMALS;
+	public MobWeather WEATHER;   // (Beta 0.1.6.2) sheltering from the weather   // the six animals besides the cow (Farming & animals): see Main.Animals.cs
 }
 public sealed class MobEntry
 {

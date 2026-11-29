@@ -590,6 +590,7 @@ public partial class Sound : Node
 		Add("splat:say", v => Splat(Rng(62000 + v * 23)));
 		lock (bank) foreach (var (k, l) in raw) bank[k] = l.Select(d => Wav(d)).ToArray();
 		riverWav = new[] { LoopWav(RiverLoop(false)), LoopWav(RiverLoop(true)) };   // (Beta 0.1.5.4: the river's two loops)
+		BuildWeatherSounds();   // (Beta 0.1.6.2: Sound.Weather.cs)
 		ready = true;
 		BuildMusic();
 	}
@@ -763,6 +764,7 @@ public partial class Sound : Node
 		float dt = (float)delta;
 		// the underwater muffle closes and opens smoothly
 		muffle.CutoffHz += (muffleTarget - muffle.CutoffHz) * Math.Min(1, dt * 20);
+		TickWeatherSound(dt);   // (Beta 0.1.6.2: Sound.Weather.cs)
 		if (riverPlay != null)   // (the river's loops ease towards how loud they're wanted, over about a second)
 			for (int i = 0; i < 2; i++) { riverVol[i] += (riverWant[i] - riverVol[i]) * (1 - MathF.Exp(-dt / 0.35f)); riverPlay[i].VolumeDb = Mathf.LinearToDb(Math.Max(1e-5f, riverVol[i])); }
 		hush = Hushed ? Math.Max(0, hush - dt / 2.5f) : Math.Min(1, hush + dt / 4);

@@ -9,6 +9,7 @@ public class Player
 {
 	public const float Half = 0.3f, Height = 1.8f, Eye = 1.62f;
 	public const float Walk = 4.3f, Sprint = 6.2f, Fly = 11f, Gravity = 28f, Jump = 8.6f;
+	public float StormSlow; public Vector2 Wind = new(1, 0); public float SlowShown = 1;   // (Beta 0.1.6.2: set by the weather; see Main.Weather.cs)
 	public Vector3 Pos, Vel;
 	public float Yaw, Pitch;
 	public bool OnGround, Flying, InWater;
@@ -140,7 +141,10 @@ public class Player
 		var wish = Vector3.Zero;
 		if (k.F) wish += Forward; if (k.B) wish -= Forward; if (k.R) wish += Right; if (k.L) wish -= Right;
 		if (wish.LengthSquared() > 0) wish = wish.Normalized();
-		float speed = Flying ? Fly : (k.Sprint ? Sprint : Walk) * (InWater ? 0.55f : 1);
+		// (Beta 0.1.6.2) a sandstorm or blizzard slows you walking into the wind, eased over slowEase seconds; creative flying isn't slowed
+		float slowTo = Flying ? 1 : 1 - StormSlow * Main.IntoWind(new Vector2(wish.X, wish.Z), Wind);
+		SlowShown = Mathf.MoveToward(SlowShown, slowTo, dt / (float)Nums.N.WEATHER.slowEase);
+		float speed = Flying ? Fly : (k.Sprint ? Sprint : Walk) * (InWater ? 0.55f : 1) * SlowShown;
 		float a = MathF.Min(1, dt * (OnGround || Flying ? 14 : InWater ? 6 : 4));
 		// (0.1.5.4) a river's current: the water at your waist (else at your legs, for half) carries you its way; falling water
 		// takes you down (below)

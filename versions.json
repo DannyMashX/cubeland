@@ -1,5 +1,14 @@
 [
     {
+        "version":  "Beta 0.1.6.2",
+        "folder":  "beta-0.1.6.2",
+        "date":  "2026-11-29",
+        "notes":  "Small fixes and tweaks",
+        "changes":  [
+                        "Small fixes and tweaks"
+                    ]
+    },
+    {
         "version":  "Beta 0.1.6.1",
         "folder":  "beta-0.1.6.1",
         "date":  "2026-11-27",

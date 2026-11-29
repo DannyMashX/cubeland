@@ -26,6 +26,9 @@ public partial class Main
 	public class SettingsData
 	{
 		public int Sens = 100, Fov = 75, RenderDist = 10, Gui; public bool Info = true, Autosave = true, Muted; public string Name = "Player";
+		// (Beta 0.1.6.2) "full", "simple" or "off": how the weather is drawn and heard (it happens anyway). Kept in its own file,
+		// user://weather-setting.json, so an older version writing settings.json without it can't reset it
+		[System.Text.Json.Serialization.JsonIgnore] public string Weather = "full";
 		public Dictionary<string, int> Vol = new() { ["master"] = 100, ["block"] = 100, ["player"] = 100, ["mob"] = 100, ["music"] = 100 };
 	}
 	static SettingsData settings;
@@ -36,6 +39,7 @@ public partial class Main
 		try { settings = JsonSerializer.Deserialize<SettingsData>(FileAccess.GetFileAsString("user://settings.json"), SetOpts); } catch { }
 		settings ??= new();
 		foreach (var k in new SettingsData().Vol.Keys) settings.Vol.TryAdd(k, 100);
+		try { if (FileAccess.FileExists("user://weather-setting.json") && JsonSerializer.Deserialize<Dictionary<string, string>>(FileAccess.GetFileAsString("user://weather-setting.json")) is { } ws && ws.TryGetValue("Weather", out var wv) && wv is "full" or "simple" or "off") settings.Weather = wv; } catch { }
 	}
 	void ApplySettings()
 	{
@@ -48,6 +52,7 @@ public partial class Main
 		Sound.Muted = settings.Muted;
 		using var f = FileAccess.Open("user://settings.json", FileAccess.ModeFlags.Write);
 		f?.StoreString(JsonSerializer.Serialize(settings, SetOpts));
+		using (var wf = FileAccess.Open("user://weather-setting.json", FileAccess.ModeFlags.Write)) wf?.StoreString(JsonSerializer.Serialize(new Dictionary<string, string> { ["Weather"] = settings.Weather }));   // (Beta 0.1.6.2)
 		UpdateSaveText();
 	}
 	// GUI scale: 0 = automatic (from your display scaling), or 1-4 times. Always a whole number, so every pixel stays even;
@@ -229,6 +234,8 @@ public partial class Main
 		Slider("Render distance", MinRender, MaxRender, 1, () => settings.RenderDist, x => settings.RenderDist = x, " chunks");
 		Slider("GUI scale", 0, MaxGui, 1, () => settings.Gui, x => settings.Gui = x, "", x => x == 0 ? $"Auto ({autoGui}x)" : x + "x");
 		Toggle("FPS and position", () => settings.Info ? "Shown" : "Hidden", () => settings.Info = !settings.Info);
+		Toggle("Weather", () => settings.Weather == "simple" ? "Simple" : settings.Weather == "off" ? "Off" : "Full",
+			() => settings.Weather = settings.Weather == "simple" ? "off" : settings.Weather == "off" ? "full" : "simple");   // (Beta 0.1.6.2)
 		Page("Sound");
 		Toggle("Sound (M)", () => settings.Muted ? "Off" : "On", () => settings.Muted = !settings.Muted);
 		foreach (var (key, name) in new[] { ("master", "Master volume"), ("block", "Blocks"), ("player", "Player"), ("mob", "Mobs"), ("music", "Music") })

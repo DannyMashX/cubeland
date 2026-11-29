@@ -35,6 +35,7 @@ public partial class Main
 		if (args.FirstOrDefault(a => a.StartsWith("--resave=")) is { } rs) { Resave(rs[9..]); any = true; }
 		if (args.Contains("--packtest")) { PackTest(); any = true; }
 		if (args.Contains("--clocktest")) { Sky.ClockTest(); any = true; }
+		if (args.Contains("--weathertest")) { WeatherTest(); any = true; }   // (Beta 0.1.6.2: see Main.WeatherTest.cs)
 		return any;
 	}
 	// (Beta 0.1.6.1) the place the sky is drawn for: yours (in an Earthlike world the seasons reach it by its distance from the equator)

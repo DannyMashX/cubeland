@@ -176,6 +176,7 @@ public partial class World
 			var (x, y, z) = FromIdx(i);
 			foreach (var (dx, dy, dz) in wetTouch)
 				if (B.IsWater(GetBlock(x + dx, y + dy, z + dz))) { dist[i] = 0; queue.Add(i); break; }
+			if (!dist.ContainsKey(i) && RainSoaked(x, y, z)) { dist[i] = 0; queue.Add(i); }   // (Beta 0.1.6.2: rain on open farmland)
 		}
 		for (int q = 0; q < queue.Count; q++)
 		{

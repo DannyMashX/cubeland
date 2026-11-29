@@ -16,6 +16,7 @@ public class WorldGen
 
 	public WorldGen(World w, long seed, int gen) { W = w; this.seed = seed; this.gen = gen; }
 	public long Seed => seed;
+	public int Kind => gen;   // (4 Earthlike, 3 Biomes, 2 Rolling hills, 1 Plateaus)
 
 	// ---- noise (matches the JavaScript bit for bit: Math.imul and >>> become unchecked int maths) ----
 	static int Imul(long a, int b) => unchecked((int)a * b);
@@ -178,8 +179,8 @@ public class WorldGen
 	// wetness is below ARID, badlands up to BADLANDS, then woods). In between: swamp above WET, plains below DRY, meadow up to MEADOW, then woods.
 	const double COLD = 0.33, COOL = 0.38, HOT = 0.54, ARID = 0.48, BADLANDS = 0.58, DRY = 0.38, MEADOW = 0.45, WET = 0.53;
 	public double BiomeScale = 1;   // how big the biomes are: the climate maps are stretched by this (see World.ValidBiomes)
-	double WarmthAt(double x, double z) => Fbm(x / (180 * BiomeScale) + 300, z / (180 * BiomeScale) + 300, 3, 1100);
-	double WetnessAt(double x, double z) => Fbm(x / (150 * BiomeScale) + 600, z / (150 * BiomeScale) + 600, 3, 1110);
+	public double WarmthAt(double x, double z) => Fbm(x / (180 * BiomeScale) + 300, z / (180 * BiomeScale) + 300, 3, 1100);
+	public double WetnessAt(double x, double z) => Fbm(x / (150 * BiomeScale) + 600, z / (150 * BiomeScale) + 600, 3, 1110);
 	public int BiomeAt(int x, int z)
 	{
 		double t = WarmthAt(x, z), w = WetnessAt(x, z);

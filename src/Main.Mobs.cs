@@ -73,6 +73,9 @@ public partial class Main
 		// carries; angry at you (boar, bear); running from (a bear); what a bear is chasing; and their own timers
 		public float EggIn, Milky, HungerIn, Angry, AlertIn, ScratchIn, PeckIn, LookIn, SowIn, NibbleIn, WaterCheck, ChaseT, HuntRetry, PreyCheck, BiteCool;
 		public int Sow; public bool Eaten, Chase, Ashore; public Mob FleeFrom, Prey; public Vector2? WaterGoal;
+		// (Beta 0.1.6.2) sheltering from the weather (see Main.Shelter.cs): called, and its timers; the spot it's heading for and one
+		// it couldn't reach; a duck out in the rain
+		public bool Sheltering, DuckRain; public float ShelterT, ShelterCheck, ShelterLook, ShelterTurn, ShelterGoalT; public Vector3? ShelterGoal, ShelterBad;
 	}
 	// an arm or leg: swings at Pivot (shoulder/hip); Lower (forearm/shin, if the model has one) bends at the elbow/knee
 	public class Limb { public Node3D Pivot, Lower; public float Phase; }
@@ -856,6 +859,7 @@ public partial class Main
 				}
 				else if (t.Cow && CowThink(m, dt)) { }   // (grazing, going to a mate, a calf following: see Main.Cows.cs)
 				else if (t.Animal && AnimalThink(m, dt)) { }   // (foraging, hunting, going to a mate, the young following, a duck keeping to the water)
+				else if (!t.Cow && !t.Animal && ShelterThink(m, dt)) { }   // (Beta 0.1.6.2: Dan the chocolate man sheltering from the weather)
 				else if (m.Timer <= 0)
 				{
 					if (!m.Walking) { m.Walking = true; m.Timer = 1.5f + (float)rnd.NextDouble() * 4; m.TurnTo = m.Yaw + ((float)rnd.NextDouble() - 0.5f) * MathF.PI * 1.6f; }
@@ -864,6 +868,7 @@ public partial class Main
 				if (m.Walking && m.Flee <= 0 && m.TurnTo is { } tt) m.Yaw += Turn(m.Yaw, tt) * Math.Min(1, dt * 3);
 				float sp = m.Walking ? t.Speed * (m.Flee > 0 ? 2.4f : hunting ? 1.6f : m.Chase ? 1.5f : 1) * (hunting && pdist < t.Reach * 0.7f ? 0 : 1) * (m.Backing ? -0.6f : 1) : 0;
 				float tvx = -MathF.Sin(m.Yaw) * sp, tvz = -MathF.Cos(m.Yaw) * sp;   // the front of the model is its north side
+				if (sp != 0 && world.Weather != null) { float sf = MobStorm(m, tvx, tvz); tvx *= sf; tvz *= sf; }   // (Beta 0.1.6.2: storms slow it walking into the wind)
 				float acc = Math.Min(1, dt * (m.OnGround ? 10 : 2));
 				m.Vx += (tvx - m.Vx) * acc; m.Vz += (tvz - m.Vz) * acc;
 				// hop up one-block steps; turn around at anything taller
@@ -937,7 +942,8 @@ public partial class Main
 			// burning: in daylight with open sky straight above its head (and not in water). The host's game does the damage.
 			int hx = (int)MathF.Floor(m.X), hz = (int)MathF.Floor(m.Z);
 			m.Burning = t.Burns && m.Dead == 0 && (world.Lazy ? sky.SkyDayAt(true, m.Z, World.WZ) : sky.SkyDay) > 0.6f && hx >= 0 && hz >= 0 && hx < World.WX && hz < World.WZ &&
-				(int)MathF.Floor(m.Y + m.Height) > world.SkyTop[hz * World.WX + hx] && !player.WaterAt(m.X, m.Y + 0.5f, m.Z);
+				(int)MathF.Floor(m.Y + m.Height) > world.SkyTop[hz * World.WX + hx] && !player.WaterAt(m.X, m.Y + 0.5f, m.Z)
+				&& !WetWeatherAt(m.X, m.Z);   // (Beta 0.1.6.2: rain or snow at its spot puts it out)
 			if (m.Burning)
 			{
 				if (!netClient && (m.BurnIn -= dt) <= 0) { m.BurnIn = 1; HurtMob(m, 1); }

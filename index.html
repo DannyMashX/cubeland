@@ -477,6 +477,7 @@
         <div class="set-row"><span>Render distance</span><input type="range" id="set-render" min="4" max="32" step="1"><b id="set-render-v"></b></div>
         <div class="set-row"><span>GUI scale</span><input type="range" id="set-gui" min="0" max="4" step="1"><b id="set-gui-v"></b></div>
         <div class="set-row"><span>FPS and position</span><button id="set-info"></button></div>
+        <div class="set-row"><span>Weather</span><button id="set-weather"></button></div>
       </div>
       <div class="set-page" data-page="sound">
         <div class="set-row"><span>Sound (M)</span><button id="set-sound"></button></div>
@@ -604,7 +605,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- the ?v= number changes with every update (publish-update.ps1 sets it), so browsers fetch the new textures instead of an old saved copy -->
 <!-- (textures.js also holds the shared data files, data/*.json, as window.GAME_DATA: see build-textures.ps1) -->
-<script src="textures.js?v=beta-0.1.6.1"></script>
+<script src="textures.js?v=beta-0.1.6.2"></script>
 <!-- Earthlike worlds: the plan and the land drawing (the desktop version's C#, translated), run in a Worker (see Earthlike worlds) -->
 <script type="text/plain" id="earth-src">
 // (made by cs2js.py from the desktop plan code: do not edit by hand; fixes go in the translator or the overrides)
@@ -6058,7 +6059,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 // the very first were 26.11.14_1, _2, _3).
 // publish-update.bat sets this for you each time you publish (don't edit it by hand).
 // Every published version stays playable in versions/<folder>/ (see versions.html).
-const GAME_VERSION = 'Beta 0.1.6.1';
+const GAME_VERSION = 'Beta 0.1.6.2';
 // compare two versions: negative if a is older than b, 0 if the same, positive if a is newer.
 // The old date versions come first, then Alpha, then Beta, then any other name; within those, by the numbers.
 function compareVersions(a, b) {
@@ -6895,8 +6896,21 @@ function riverCurrent(b) {
 let earthPlan = null;
 const EARTH_BIOME_NAMES = ['woods', 'plains', 'desert', 'snowy', 'swamp', 'taiga', 'meadow', 'badlands', 'tundra', 'glacier', 'rainforest', 'savanna', 'alpine', 'crags', 'peaks', 'ocean', 'lake', 'cold_waste', 'hot_waste', 'dry_scrub', 'dry_forest'];
 const earthBiomeAt = (x, z) => earthPlan ? earthPlan.biome[Math.floor(z / earthPlan.cell) * earthPlan.n + Math.floor(x / earthPlan.cell)] : -1;
+// (Beta 0.1.6.2) the weather's climate cells of an Earthlike plan, made in the Worker: per cell of size x size blocks T0 and SW (the
+// year's temperature and half its swing, 1/16 degree), RN, SE, HU (rain, when it falls, humidity, 1/1024) and flags (1 sandy, 2 foggy),
+// read at the cell's middle and rounded floor(v + 0.5), as the desktop version
+function earthWeatherCells(P, world, size) {
+  const n = Math.ceil(world / size), out = new Int32Array(n * n * 6), rnd = v => Math.floor(v + 0.5);
+  for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) {
+    const bx = size * cx + size / 2, bz = size * cz + size / 2, c = P.ClimateAt(bx, bz);
+    const pc = Math.max(0, Math.min(P.N - 1, Math.floor(bz / P.Cell))) * P.N + Math.max(0, Math.min(P.N - 1, Math.floor(bx / P.Cell))), b = P.Biome[pc];
+    const sandy = b === P.HotWaste || b === P.Desert || b === P.DryScrub || b === P.Badlands, foggy = b === P.Swamp || P.SubAt(bx, bz) === P.FogCoast;
+    out.set([rnd(16 * c[0]), rnd(16 * c[1]), Math.max(0, Math.min(1024, rnd(1024 * c[2]))), rnd(1024 * c[3]), rnd(1024 * c[4]), (sandy ? 1 : 0) | (foggy ? 2 : 0)], (cz * n + cx) * 6);
+  }
+  return out;
+}
 function earthPlanIn(m) {
-  earthPlan = { biome: m.biome, cell: m.cell, n: m.n, stairs: m.stairs };
+  earthPlan = { biome: m.biome, cell: m.cell, n: m.n, stairs: m.stairs, wx: m.wx, wind: m.wind };
   for (const st of m.stairs || []) if (st) stairSpots.push({ x: st[0], y: st[1], z: st[2], dir: st[3], n: st[4], mat: st[5], placed: true, plan: true });
 }
 // a column grown: its staircases' steps (the ones its changes haven't touched) get their stairs shape
@@ -8657,7 +8671,7 @@ const CLOCK = NUMBERS.CLOCK, S24 = NUMBERS.WEATHER.S24, SEASON_NAMES = ['Spring'
 let worldClock = CLOCK.newWorldT;
 const clockDay = c => Math.floor(c / CLOCK.day);
 // (the pure maths, for any world: earth = an Earthlike world, wz = its size north to south)
-const seasonDlFor = (day, z, earth, wz) => (day + (earth && z >= wz / 2 ? 12 : 0)) % 24;   // the day of the year here (0-23)
+const seasonDlFor = (day, z, earth, wz) => (((day + (earth && z >= wz / 2 ? 12 : 0)) % 24) + 24) % 24;   // the day of the year here (0-23; before day 0 too)
 function s1024For(c, z, earth, wz) {   // the season now: +1024 midsummer, -1024 midwinter, blended through the day by the minute
   const day = clockDay(c), m = Math.floor(c / 60) - 40 * day, dl = seasonDlFor(day, z, earth, wz);
   return Math.floor((S24[dl] * (40 - m) + S24[(dl + 1) % 24] * m) / 40);
@@ -8676,6 +8690,497 @@ const partOfDay = f => Math.floor(8 * f + 0.5) % 8;
 function clockWordsFor(c, z, earth, wz) {
   const day = clockDay(c), T = c - CLOCK.day * day, D = dayLightFor(day, z, earth, wz), up = T < D, n = Math.ceil(up ? (D - T) / 60 : (CLOCK.day - T) / 60);
   return `${PART_NAMES[partOfDay(sunFrac(T, D))]}: ${n} minute${n === 1 ? '' : 's'} ${up ? 'of daylight left' : 'to sunrise'}`;
+}
+// ===================== The weather (Beta 0.1.6.2) =====================
+// A pure function of the world seed, the clock (whole game minutes) and the place, in whole numbers, so both editions and every
+// player get the same weather with nothing saved or sent (desktop's Weather.cs is the same rules). data/numbers.json WEATHER.
+const WEATHER = NUMBERS.WEATHER;
+const fdiv = (a, b) => Math.floor(a / b);
+function H32(x, z, s) {   // (the land's hash, as a whole number 0 to 2^32 - 1: hash() is this / 2^32)
+  let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed + s, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+const H10 = (x, z, s) => H32(x, z, s) >>> 22;
+const tw = (u, L) => fdiv(u * u * (3 * L - 2 * u) * 4096, L * L * L);    // eased 0-4095 across a knot of L minutes
+const swl = f => fdiv(f * f * (768 - 2 * f), 4096);                       // eased 0-4095 across a 256-block lattice cell
+const lerpW = (a, b, w) => a + fdiv((b - a) * w, 4096);
+const WK = { CLEAR: 0, CLOUDY: 1, RAIN: 2, SNOW: 3, THUNDER: 4, BLIZZARD: 5, FOG: 6, SAND: 7 };
+const WEATHER_NAMES = ['clear', 'cloudy', 'rain', 'snow', 'thunder', 'blizzard', 'fog', 'sand'];
+// the climate of each weather cell (WEATHER.cell blocks square): T0, SW, RN, SE, HU, flags; Earthlike's from its plan, Biomes worlds'
+// from their warmth and wetness, the others one temperate climate
+let weatherGrid = null;
+const weatherCols = () => Math.ceil(WX / WEATHER.cell), weatherRows = () => Math.ceil(WZ / WEATHER.cell);
+function weatherCells() {
+  if (weatherGrid) return weatherGrid;
+  if (EARTH) return (weatherGrid = earthPlan && earthPlan.wx) || null;
+  const C = WEATHER.cell, nx = weatherCols(), nz = weatherRows(), out = new Int32Array(nx * nz * 6), rnd = v => Math.floor(v + 0.5);
+  for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nx; cx++) {
+    const bx = C * cx + C / 2, bz = C * cz + C / 2;
+    if (GEN === 3) {
+      const w = warmthAt(bx, bz), r = wetnessAt(bx, bz), b = biomeAt(bx, bz), rn = Math.max(0, Math.min(1024, rnd(1024 * (r - 0.30) / 0.35)));
+      out.set([rnd(16 * (80 * w - 30)), WEATHER.biomesSwing, rn, 0, rn, (b === DESERT || b === BADLANDS ? 1 : 0) | (b === SWAMP ? 2 : 0)], (cz * nx + cx) * 6);
+    } else out.set([...WEATHER.hills, 0], (cz * nx + cx) * 6);
+  }
+  return (weatherGrid = out);
+}
+const tableAt = (t, P) => { const j = P >> 6, f = P & 63; return j >= 16 ? t[16] : t[j] + fdiv((t[j + 1] - t[j]) * f, 64); };
+// the weather of cell (cx, cz) in game minute M: { kind, R (0-1024), and the numbers it came from }
+function weatherCell(cx, cz, M) {
+  const cells = weatherCells();
+  if (!cells) return { kind: 0, R: 0, W: 0, P: 0, s: 0, Tn: 0 };
+  const C = WEATHER.cell, nx = weatherCols(), nz = weatherRows();
+  cx = Math.max(0, Math.min(nx - 1, cx)); cz = Math.max(0, Math.min(nz - 1, cz));
+  const o = (cz * nx + cx) * 6, T0 = cells[o], SW = cells[o + 1], RN = cells[o + 2], SE = cells[o + 3], HU = cells[o + 4], FL = cells[o + 5];
+  const bx = C * cx + C / 2, bz = C * cz + C / 2, Day = fdiv(M, 40), m = M - 40 * Day;
+  // the season and the temperature now; how often it rains here now
+  const s = s1024For(60 * M, bz, EARTH, WZ), D = dayLightFor(Day, bz, EARTH, WZ), i = partOfDay(sunFrac(60 * m, D));
+  const Tn = T0 + fdiv(SW * s, 1024) + WEATHER.daySwing[i];
+  const P = Math.max(0, Math.min(1024, fdiv(RN * (1024 + fdiv(SE * s, 1024)), 1024)));
+  // wetness: a world-wide spell, plus a pattern drifting with today's clouds
+  const L1 = WEATHER.slowKnot, L2 = WEATHER.fastKnot, ks = fdiv(M, L1), wS = tw(M - L1 * ks, L1), kf = fdiv(M, L2), wF = tw(M - L2 * kf, L2);
+  const Nt = fdiv(3 * lerpW(H10(ks, 0, 7300), H10(ks + 1, 0, 7300), wS) + lerpW(H10(kf, 1, 7300), H10(kf + 1, 1, 7300), wF), 4);
+  const px = bx - fdiv(WEATHER.drift[0] * 60 * M, 16), pz = bz - fdiv(WEATHER.drift[1] * 60 * M, 16);
+  const lx = fdiv(px, 256), lz = fdiv(pz, 256), wx = swl(px - 256 * lx), wz = swl(pz - 256 * lz);
+  const plane = k => { const V = (a, b) => H10(a + 7919 * k, b, 7301); return lerpW(lerpW(V(lx, lz), V(lx + 1, lz), wx), lerpW(V(lx, lz + 1), V(lx + 1, lz + 1), wx), wz); };
+  const W = fdiv(5 * Nt + 3 * lerpW(plane(ks), plane(ks + 1), wS), 8);
+  // the kind, in order
+  const WET = tableAt(WEATHER.wetAt, P), CLOUD = tableAt(WEATHER.cloudAt, P), out = { kind: 0, R: 0, W, P, s, Tn };
+  if (W > WET) {
+    out.R = fdiv((W - WET) * 1024, 1024 - WET);
+    if (Tn < WEATHER.snowBelow) out.kind = out.R >= WEATHER.blizzardR && H10(kf, 1, 7303) >= WEATHER.windyAt ? WK.BLIZZARD : WK.SNOW;
+    else out.kind = out.R >= WEATHER.stormR && Tn >= WEATHER.stormWarm && H10(lx + 7919 * kf, lz, 7302) < WEATHER.stormChance ? WK.THUNDER : WK.RAIN;
+    return out;
+  }
+  const h = H10(kf, 3, 7304);
+  if ((FL & 1) && SE * s <= 0 && h >= WEATHER.sandWindAt) { out.kind = WK.SAND; out.R = 205 + fdiv((h - WEATHER.sandWindAt) * 819, 1023 - WEATHER.sandWindAt); return out; }
+  if (H10(kf, 2, 7303) < WEATHER.calmBelow && ((FL & 2) || (HU >= WEATHER.fogHumid && (m >= WEATHER.dawnFog[0] || m <= WEATHER.dawnFog[1])))) {
+    out.kind = WK.FOG; out.R = FL & 2 ? Math.max(HU, 512) : fdiv((HU - WEATHER.fogHumid) * 1024, 1024 - WEATHER.fogHumid); return out;
+  }
+  if (W > CLOUD) { out.kind = WK.CLOUDY; out.R = fdiv((W - CLOUD) * 1024, WET - CLOUD); }
+  return out;
+}
+const weatherAt = (x, z, c) => weatherCell(fdiv(Math.floor(x), WEATHER.cell), fdiv(Math.floor(z), WEATHER.cell), Math.floor(c / 60));
+// lightning in minute M: [x, z, second] of each bolt, the same for everyone (sight and sound only)
+function boltsAt(M, at = weatherAt) {   // (at: the weather to read; the looks pass the test hook's)
+  const dx = fdiv(WEATHER.drift[0] * 60 * M, 16), dz = fdiv(WEATHER.drift[1] * 60 * M, 16), out = [];
+  for (let lz = fdiv(-dz, 256); lz <= fdiv(WZ - 1 - dz, 256); lz++) for (let lx = fdiv(-dx, 256); lx <= fdiv(WX - 1 - dx, 256); lx++) {
+    const mx = 256 * lx + 128 + dx, mz = 256 * lz + 128 + dz;
+    if (mx < 0 || mz < 0 || mx >= WX || mz >= WZ || at(mx, mz, 60 * M).kind !== WK.THUNDER) continue;
+    const kx = lx + 7919 * M, n = [0, 1, 1, 2][H32(kx, lz, 7305) & 3];
+    for (let j = 0; j < n; j++) out.push([256 * lx + (H10(kx, lz + 4096 * (j + 1), 7306) >> 2) + dx, 256 * lz + (H10(kx, lz + 4096 * (j + 1), 7307) >> 2) + dz, (H10(kx, lz + 4096 * (j + 1), 7308) * 60) >> 10]);
+  }
+  return out;
+}
+// (tests: the same lines as the desktop version's --weathertest, for the world that's open)
+window.__weatherLines = name => {
+  const out = [], fnv = (h, v) => Math.imul(h ^ v, 16777619) >>> 0, hex = h => h.toString(16).padStart(8, '0');
+  const cells = weatherCells(), nx = weatherCols(), nz = weatherRows();
+  let h = 2166136261;
+  for (let k = 0; k < nx * nz * 6; k++) h = fnv(h, cells[k]);
+  out.push(`WEATHERGRID ${name} ${nx}x${nz} ${hex(h)}`);
+  for (let j = 0; j < 12; j++) { const x = (397 * j + 64) % WX, z = (263 * j + 96) % WZ; for (const c of [0, 240, 1499.5, 2399.9, 8200, 22200, 52200, 72123, 129634]) {
+    const w = weatherAt(x, z, c);
+    out.push(`WEATHER ${name} x=${x} z=${z} c=${c.toFixed(1)} M=${Math.floor(c / 60)} W=${w.W} P=${w.P} s=${w.s} Tn=${w.Tn} kind=${w.kind} R=${w.R}`);
+  } }
+  h = 2166136261;
+  for (let k = 0; k < 24; k++) for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) { const w = weatherCell(fdiv(i * nx, 16), fdiv(j * nz, 16), Math.floor((2460 * k + 37.5) / 60)); h = fnv(h, w.kind * 2048 + w.R); }
+  out.push(`WEATHERHASH ${name} ${hex(h)}`);
+  h = 2166136261; let nb = 0;
+  for (let M = 0; M < 2000; M++) for (const [x, z, sec] of boltsAt(M)) { if (nb < 20) out.push(`LIGHTNING ${name} M=${M} x=${x} z=${z} sec=${sec}`); nb++; for (const v of [M, x, z, sec]) h = fnv(h, v); }
+  out.push(`LIGHTNINGHASH ${name} n=${nb} ${hex(h)}`);
+  // the shares of each kind over 8 years (every 7th minute at each cell's middle), by biome
+  const by = new Map(), C = WEATHER.cell;
+  for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nx; cx++) {
+    const bx = C * cx + C / 2, bz = C * cz + C / 2;
+    const b = EARTH ? EARTH_BIOME_NAMES[earthBiomeAt(bx, bz)] : GEN === 3 ? BIOME_NAMES[biomeAt(bx, bz)] : 'all';
+    if (!by.has(b)) by.set(b, { cells: 0, n: new Array(8).fill(0) });
+    const e = by.get(b); e.cells++;
+    for (let M = 0; M < 7680; M += 7) e.n[weatherCell(cx, cz, M).kind]++;   // (every 7th minute for 8 years: 1098 samples)
+  }
+  for (const b of [...by.keys()].sort()) { const e = by.get(b), t = e.cells * 1098;
+    out.push(`WEATHERFRAC ${name} ${b} cells=${e.cells} ` + WEATHER_NAMES.map((k, i) => `${k}=${(e.n[i] / t).toFixed(3)}`).join(' ')); }
+  // SOAK: at the 12 spots, the minutes M = 0..7679 that soak open tilled soil (rain or thunder in some minute M-9 .. M, the minutes
+  // before 0 as the function gives them): how many, and the first; SOAKHASH: the soaked bits, spots then minutes
+  h = 2166136261; let total = 0; const wm = WEATHER.rainWetMinutes;
+  for (let j = 0; j < 12; j++) {
+    const x = (397 * j + 64) % WX, z = (263 * j + 96) % WZ, cx = fdiv(x, C), cz = fdiv(z, C), rains = [];
+    for (let k = 0; k < 7680 + wm - 1; k++) { const kd = weatherCell(cx, cz, k - (wm - 1)).kind; rains.push(kd === WK.RAIN || kd === WK.THUNDER); }
+    let n = 0, first = -1, inWindow = 0;
+    for (let k = 0; k < wm - 1; k++) if (rains[k]) inWindow++;
+    for (let M = 0; M < 7680; M++) {
+      if (rains[M + wm - 1]) inWindow++;
+      const soaked = inWindow > 0;
+      if (soaked) { n++; if (first < 0) first = M; }
+      h = fnv(h, soaked ? 1 : 0);
+      if (rains[M]) inWindow--;
+    }
+    total += n;
+    out.push(`SOAK ${name} x=${x} z=${z} wet=${n} first=${first}`);
+  }
+  out.push(`SOAKHASH ${name} n=${total} ${hex(h)}`);
+  return out;
+};
+// ---- (Beta 0.1.6.2) What the weather does (the host's game decides; friends just see it). The same rules as the desktop version ----
+// A test hook (no key for players): window.__weather('rain', R) makes it that weather everywhere until window.__weather() clears it.
+let weatherForce = null;
+window.__weather = (kind, R = 1024) => {
+  weatherForce = kind === undefined || kind === null ? null : { kind: typeof kind === 'number' ? kind : kind === 'sandstorm' ? WK.SAND : WEATHER_NAMES.indexOf(kind), R };
+  return weatherForce && weatherForce.kind;
+};
+const forced = w => { if (weatherForce) { w.kind = weatherForce.kind; w.R = weatherForce.R; } return w; };
+const weatherNow = (x, z, c = worldClock) => forced(weatherAt(x, z, c));        // the weather at a spot now
+const weatherCellAt = (cx, cz, M) => forced(weatherCell(cx, cz, M));          // a cell's in a whole minute
+const isWetKind = k => k === WK.RAIN || k === WK.SNOW || k === WK.THUNDER || k === WK.BLIZZARD;   // (something falling)
+// the RAIN STOP of column (x, z): the highest block that isn't air or a block you walk through (noCollide), but liquids stop rain
+// (so plants, crops, torches and the first snow layer let it through; leaves, glass, slabs, doors, fences and water stop it).
+// -1: nothing, or outside the world (or a column not grown)
+function rainStop(x, z) {
+  if (x < 0 || z < 0 || x >= WX || z >= WZ) return -1;
+  for (let y = Math.min(WY, chunkTopAt(x >> 4, z >> 4)) - 1; y >= 0; y--) { const b = world.at(x, y, z); if (b && (!BLOCKS[b].noCollide || BLOCKS[b].liquid)) return y; }
+  return -1;
+}
+// SHELTERED: a body from y to y + h has its column's rain stop above its head
+const shelteredBody = (x, y, z, h) => rainStop(Math.floor(x), Math.floor(z)) >= Math.ceil(y + h);
+// INDOORS (you only: sounds, fog and slowing): at feet block fy = floor(y) and head block hy = fy + 1. Under a roof (the rain stop
+// above hy), then each of 8 directions steps k = 1..12 at that height: a block there you can't walk through (a shut door counts, an
+// open one doesn't) shuts it; a column there with open sky at that height opens it; 12 steps with neither shut it. A direction is
+// open if it's open at the head or the feet. indoors = smoothstep(4/8, 7/8, shut / 8); 16 or more blocks under the rain stop: 1.
+const INDOOR_DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+function indoorsAt(x, y, z) {
+  const bx = Math.floor(x), bz = Math.floor(z), fy = Math.floor(y), hy = fy + 1, stop = rainStop(bx, bz), out = { stop, roof: stop > hy ? 1 : 0, shut: 0, target: 0 };
+  const openAt = (dx, dz, h) => { for (let k = 1; k <= 12; k++) { const xx = bx + dx * k, zz = bz + dz * k; if (solid(xx, h, zz)) return false; if (rainStop(xx, zz) < h) return true; } return false; };
+  for (const [dx, dz] of INDOOR_DIRS) if (!openAt(dx, dz, hy) && !openAt(dx, dz, fy)) out.shut++;
+  if (stop >= hy + 16) out.target = 1;
+  else if (out.roof) { const t = Math.max(0, Math.min(1, (out.shut / 8 - 0.5) / 0.375)); out.target = t * t * (3 - 2 * t); }
+  return out;
+}
+// the way the wind blows (unit, [x, z]): east everywhere but Earthlike, where it's the plan's wind here (with the monsoon by the
+// north's season); a still spot (no wind) slows nobody
+function earthWindAt(bx, bz, season) {   // (the plan's WindAt, as the Worker's and the desktop version's)
+  const W = earthPlan.wind, N = W.n, Cell = W.cell, [AX, AZ, MX, MZ] = W.a;
+  const fx = Math.max(0, Math.min(N - 1.0, bx / Cell - 0.5)), fz = Math.max(0, Math.min(N - 1.0, bz / Cell - 0.5));
+  const x0 = Math.floor(fx), z0 = Math.floor(fz), x1 = Math.min(N - 1, x0 + 1), z1 = Math.min(N - 1, z0 + 1), tx = fx - x0, tz = fz - z0;
+  const L = a => { const top = a[z0 * N + x0] + (a[z0 * N + x1] - a[z0 * N + x0]) * tx, bot = a[z1 * N + x0] + (a[z1 * N + x1] - a[z1 * N + x0]) * tx; return top + (bot - top) * tz; };
+  return [L(AX) + season * L(MX), L(AZ) + season * L(MZ)];
+}
+function windDir(x, z) {
+  if (!EARTH) return [1, 0];
+  if (!earthPlan || !earthPlan.wind) return [0, 0];
+  const w = earthWindAt(x, z, s1024For(worldClock, 0, EARTH, WZ) / 1024), l = Math.hypot(w[0], w[1]);
+  return l > 0 ? [w[0] / l, w[1] / l] : [0, 0];
+}
+// SLOWED WALKING INTO THE WIND (M4, M5): in a sandstorm or a blizzard, walking speed x 1 - SLOW x (R / 1024) x (1 - indoors) x into,
+// into = max(0, -(the way you walk . the wind)), the way you walk being unit and flat ((0, 0) standing). Across it or with it: none.
+function windSlowAt(x, z, mx, mz, indoors) {
+  const w = weatherNow(x, z), slow = w.kind === WK.SAND ? WEATHER.slow.sandstorm : w.kind === WK.BLIZZARD ? WEATHER.slow.blizzard : 0;
+  const [wx, wz] = windDir(x, z), into = Math.max(0, -(mx * wx + mz * wz));
+  return { kind: w.kind, R: w.R, into, factor: 1 - slow * (w.R / 1024) * (1 - indoors) * into };
+}
+const easeTo = (v, t, rate, dt) => v + Math.sign(t - v) * Math.min(Math.abs(t - v), rate * dt);   // (moves at rate a second)
+// you: indoors worked out 4 times a second and shown moving 1 a second; the slowing eased over WEATHER.slowEase seconds
+const weatherYou = { indoors: 0, target: 0, checkIn: 0, slow: 1 };
+function weatherYouStep(dt, mx, mz, flying) {
+  if ((weatherYou.checkIn -= dt) <= 0) { weatherYou.checkIn = 0.25; weatherYou.target = indoorsAt(player.x, player.y, player.z).target; }
+  weatherYou.indoors = easeTo(weatherYou.indoors, weatherYou.target, 1, dt);
+  const want = flying ? 1 : windSlowAt(player.x, player.z, mx, mz, weatherYou.indoors).factor;
+  weatherYou.slow = easeTo(weatherYou.slow, want, 1 / WEATHER.slowEase, dt);
+  return weatherYou.slow;
+}
+// RAIN WATERS FARMLAND (W1): tilled soil whose column's rain stop is the soil (crops on it let rain through) counts as touching water
+// while its weather cell had RAIN or THUNDER in any of the last rainWetMinutes whole minutes (M - 9 .. M). Snow doesn't water.
+const rainedCache = new Map();   // weather cell -> [M, rained]
+function rainedRecently(x, z, M) {
+  const cx = fdiv(x, WEATHER.cell), cz = fdiv(z, WEATHER.cell), key = cz * weatherCols() + cx, c = rainedCache.get(key);
+  if (c && c[0] === M && !weatherForce) return c[1];
+  let v = false;
+  for (let k = 0; k < WEATHER.rainWetMinutes && !v; k++) { const w = weatherCellAt(cx, cz, M - k).kind; v = w === WK.RAIN || w === WK.THUNDER; }
+  rainedCache.set(key, [M, v]);
+  return v;
+}
+function rainSoaked(x, y, z, M = Math.floor(worldClock / 60)) {
+  let st = rainStop(x, z);
+  while (st > y && isCrop(getBlock(x, st, z))) st--;
+  return st === y && rainedRecently(x, z, M);
+}
+// ANIMALS SHELTER (M1): mobs.json WEATHER. Called by the weather at the animal's own spot (checked twice a second): most animals by
+// RAIN or SNOW with R >= shelterAt, THUNDER, BLIZZARD or SANDSTORM; ducks only by THUNDER and SANDSTORM (they like the rain: while it
+// rains they swim and wander twice as often); bears only by THUNDER and BLIZZARD; monsters never. A call ends when the kind is none of
+// those, or rain or snow falls under clearAt. Called and not SHELTERED, it looks for the nearest sheltered spot it can stand on within
+// shelterRange (8 tries a second), walks there and stands, turning now and then; after giveUp seconds without one it waits where it
+// is. While sheltering it doesn't graze or forage; eating from your hand, breeding and fleeing still work; the young follow their
+// mothers in. (The same as the desktop version's.)
+let MOB_WEATHER_ = null;   // (read once the mobs' data is in)
+const MW = () => MOB_WEATHER_ || (MOB_WEATHER_ = MOB_DATA.WEATHER || { shelterAt: 512, clearAt: 307, shelterRange: 12, giveUp: 120, who: {}, duckRainBoost: 2 });
+const SHELTER_KINDS = { most: [WK.RAIN, WK.SNOW, WK.THUNDER, WK.BLIZZARD, WK.SAND], storms: [WK.THUNDER, WK.SAND], worst: [WK.THUNDER, WK.BLIZZARD] };
+function shelterCalled(m, w) {
+  const kinds = SHELTER_KINDS[MW().who[m.type]];
+  if (!kinds || !kinds.includes(w.kind)) return false;
+  return w.kind === WK.RAIN || w.kind === WK.SNOW ? w.R >= (m.shelterCall ? MW().clearAt : MW().shelterAt) : true;
+}
+// (each frame, the host's game, for a living mob in reach): the call (every 0.5 s), no grazing while called, the ducks' rain
+function shelterCheck(m, dt) {
+  if ((m.wxIn = (m.wxIn || 0) - dt) <= 0) {
+    m.wxIn = 0.5;
+    const w = weatherNow(m.x, m.z), was = !!m.shelterCall;
+    m.shelterCall = shelterCalled(m, w);
+    m.rainBoost = m.type === 'duck' && w.kind === WK.RAIN ? MW().duckRainBoost : 1;
+    if (m.shelterCall !== was) { m.shelterGoal = m.shelterBad = null; m.shelterFor = 0; }
+    if (!m.shelterCall && was) { m.timer = Math.min(m.timer, 0.5 + Math.random()); m.state = 'idle'; }   // (back to what it was doing)
+  }
+  if (m.shelterCall) m.grazing = 0;
+}
+// standing in its shelter (or waiting): turning now and then
+function shelterStand(m, dt) {
+  m.state = 'idle';
+  if ((m.lookIn = (m.lookIn || 0) - dt) <= 0) { m.lookIn = 2 + Math.random() * 4; m.lookTo = m.yaw + (Math.random() - 0.5) * Math.PI; }
+  if (m.lookTo !== undefined) m.yaw += turnBy(m.yaw, m.lookTo) * Math.min(1, dt * 3);
+  m.turnTo = m.yaw;
+}
+// (in its thinking, after the cow's or animal's own, which still go to a mate and keep the young near: true while called, so it
+// doesn't wander off) the young follow a sheltering mother in; the others walk to the nearest sheltered spot they've found (8 tries
+// a second, within shelterRange; one it can't reach in 20 s, or that loses its roof, is left for another) and stand there
+function shelterWalk(m, dt) {
+  if (!m.shelterCall || m.mate) return false;
+  const W = MW(), d2 = o => (o.x - m.x) ** 2 + (o.z - m.z) ** 2;
+  m.sheltered = shelteredBody(m.x, m.y, m.z, m.height);
+  if (m.baby > 0) {
+    const mum = mobs.filter(o => o !== m && o.type === m.type && !(o.baby > 0) && !o.dead && o.shelterCall && d2(o) < 16 * 16).sort((a, b) => d2(a) - d2(b))[0];
+    if (mum) { if (d2(mum) > 1.5 * 1.5 && !m.sheltered) walkToward(m, mum.x, mum.z, dt); else shelterStand(m, dt); return true; }
+  }
+  if (m.sheltered) { m.shelterGoal = null; shelterStand(m, dt); return true; }
+  const g = m.shelterGoal;
+  if (g) {
+    if ((m.shelterGoalT -= dt) <= 0 || d2(g) < 0.25 || !shelteredBody(g.x, g.y, g.z, m.height)) { m.shelterBad = g; m.shelterGoal = null; }   // (can't get there, or its roof went)
+    else walkToward(m, g.x, g.z, dt);
+  }
+  if (!m.shelterGoal) m.shelterFor = (m.shelterFor || 0) + dt;
+  if ((m.shelterGoal || m.shelterFor < W.giveUp) && (m.shelterLook = (m.shelterLook || 0) - dt) <= 0) {
+    m.shelterLook = 1 / 8;
+    const a = Math.random() * 2 * Math.PI, rr = 1 + Math.random() * (W.shelterRange - 1), x = m.x + Math.cos(a) * rr, z = m.z + Math.sin(a) * rr, y = standSpot(x, m.y, z);
+    if (y !== null) {
+      const c = { x: Math.floor(x) + 0.5, y, z: Math.floor(z) + 0.5 }, b = m.shelterBad;
+      const bad = b && (b.x - c.x) ** 2 + (b.y - c.y) ** 2 + (b.z - c.z) ** 2 < 2;
+      if (!bad && shelteredBody(c.x, c.y, c.z, m.height) && (!m.shelterGoal || d2(c) < d2(m.shelterGoal))) { m.shelterGoal = c; m.shelterGoalT = 20; m.shelterFor = 0; }
+    }
+  }
+  if (!m.shelterGoal) shelterStand(m, dt);   // (still looking, or given up: it waits where it is)
+  return true;
+}
+// a mob's own slowing into the wind (M5): its walking direction, indoors 1 while sheltered (worked out 4 times a second)
+function mobWindSlow(m, dt) {
+  if ((m.windIn = (m.windIn || 0) - dt) <= 0) {
+    m.windIn = 0.25;
+    const walking = m.state === 'walk', mx = walking ? -Math.sin(m.yaw) : 0, mz = walking ? -Math.cos(m.yaw) : 0;
+    m.windWant = windSlowAt(m.x, m.z, mx, mz, shelteredBody(m.x, m.y, m.z, m.height) ? 1 : 0).factor;
+  }
+  return (m.windSlow = easeTo(m.windSlow ?? 1, m.windWant ?? 1, 1 / WEATHER.slowEase, dt));
+}
+// (tests: the play-test lines, the same formats as the desktop version's)
+window.__weatherPlay = {
+  F4: v => v.toFixed(4),
+  indoors: (spot, x, y, z) => { const o = indoorsAt(x, y, z); return `INDOORS ${spot} x=${x.toFixed(1)} y=${y} z=${z.toFixed(1)} stop=${o.stop} roof=${o.roof} shut=${o.shut} target=${o.target.toFixed(4)}`; },
+  slow: (name, x, z, dx, dz, flying = false) => {
+    const l = Math.hypot(dx, dz), ind = indoorsAt(x, 151, z).target, o = windSlowAt(x, z, dx / l, dz / l, ind);
+    return `SLOW ${name} kind=${WEATHER_NAMES[o.kind]} R=${o.R} dir=${dx},${dz} into=${o.into.toFixed(4)} indoors=${ind.toFixed(4)} factor=${(flying ? 1 : o.factor).toFixed(4)}`;
+  },
+  mobSlow: (m, dx, dz) => windSlowAt(m.x, m.z, dx, dz, shelteredBody(m.x, m.y, m.z, m.height) ? 1 : 0).factor,
+  sheltered: m => shelteredBody(m.x, m.y, m.z, m.height),
+  now: () => { const w = weatherNow(WX / 2, WZ / 2); return `WEATHERNOW ${w.kind} ${w.R} ${Math.floor(worldClock / 60)}`; },   // (at the world's middle, for the mixed games)
+  you: () => ({ ...weatherYou }),
+};
+// ---- (Beta 0.1.6.2) The weather's looks and sounds (each edition its own way, from the same numbers). Looks only. settings.weather:
+// 'full'; 'simple' (a third of the drops and flakes, no splashes, a flash without the bolt); 'off' (nothing drawn or heard: the sky as
+// on a clear day; the weather itself still happens, 10a). Everything eases over about 3 s toward the weather where you stand.
+// cover: today's 0.42 when clear, foggy or sandy; cloudy 0.42 + 0.38 R; rain, snow, thunder, blizzard 0.8 + 0.2 R (R / 1024).
+const wxLook = { cover: 0.42, rain: 0, snow: 0, blizzard: 0, sand: 0, fog: 0, thunder: 0, flash: 0, close: 0, view: Infinity, s: 0, closeColor: null, checkIn: 0, want: null };
+function weatherLookWant() {
+  const out = { cover: 0.42, rain: 0, snow: 0, blizzard: 0, sand: 0, fog: 0, thunder: 0 };
+  if (settings.weather === 'off' || !worldLoaded || !player) return out;
+  const w = weatherNow(player.x, player.z), r = w.R / 1024;
+  if (w.kind === WK.CLOUDY) out.cover = 0.42 + 0.38 * r;
+  else if (isWetKind(w.kind)) out.cover = 0.8 + 0.2 * r;
+  if (w.kind === WK.RAIN || w.kind === WK.THUNDER) out.rain = Math.max(0.05, r);
+  if (w.kind === WK.THUNDER) out.thunder = r;
+  if (w.kind === WK.SNOW || w.kind === WK.BLIZZARD) out.snow = Math.max(0.05, r);
+  if (w.kind === WK.BLIZZARD) out.blizzard = r;
+  if (w.kind === WK.SAND) out.sand = r;
+  if (w.kind === WK.FOG) out.fog = r;
+  return out;
+}
+function weatherLookStep(dt) {
+  if ((wxLook.checkIn -= dt) <= 0 || !wxLook.want) { wxLook.checkIn = 0.25; wxLook.want = weatherLookWant(); }
+  for (const k in wxLook.want) wxLook[k] = easeTo(wxLook[k], wxLook.want[k], k === 'cover' ? 0.58 / 3 : 1 / 3, dt);
+  // fog, a sandstorm or a blizzard closes the view (WEATHER.view: fog 96 down to 24 blocks, sand 40 down to 16, a blizzard 48), and
+  // indoors eases it back; close = 1 - view / the normal view hides the sky as much (the clouds fade, the sky goes to the haze's colour)
+  const ind = weatherYou.indoors, V = WEATHER.view;
+  let s = 0, view = Infinity, col = WX_FOG;
+  const take = (amt, v, c) => { const w = Math.min(1, amt * 4) * (1 - ind); if (w <= 0) return; s = Math.max(s, w); if (v < view) { view = v; col = c; } };
+  take(wxLook.fog, V.fog[0] - (V.fog[0] - V.fog[1]) * wxLook.fog, WX_FOG);
+  take(wxLook.sand, V.sand[0] - (V.sand[0] - V.sand[1]) * wxLook.sand, WX_SAND);
+  take(wxLook.blizzard, V.blizzard, WX_SNOW);
+  wxLook.s = s; wxLook.view = view; wxLook.closeColor = col;
+  wxLook.close = s > 0 ? s * Math.max(0, 1 - view / renderBlocks()) : 0;
+}
+// the sky: toward a mid grey by WEATHER.grey x how far the cover is past today's (darker in thunder), and toward the haze's colour by
+// close; a lightning flash brightens it. Sun, moon and stars fade from cover 0.8 to gone at 1.0, and by close.
+const WX_GREY = new THREE.Color(0.52, 0.54, 0.57), WX_SAND = new THREE.Color(0.85, 0.62, 0.38), WX_FOG = new THREE.Color(0.78, 0.8, 0.83), WX_SNOW = new THREE.Color(0.88, 0.9, 0.94), wxTmp = new THREE.Color();
+const weatherGrey = () => WEATHER.grey * Math.max(0, (wxLook.cover - 0.42) / 0.58);
+const weatherVeil = () => Math.min(Math.max(0, Math.min(1, (1 - wxLook.cover) / 0.2)), 1 - wxLook.close);
+function weatherSkyMix(day) {
+  skyNow.lerp(wxTmp.copy(WX_GREY).multiplyScalar(day * (1 - 0.45 * wxLook.thunder)), weatherGrey());   // (a mid grey by day; the night stays dark)
+  if (wxLook.close > 0) skyNow.lerp(wxTmp.copy(wxLook.closeColor).multiplyScalar(Math.max(0.06, day)), wxLook.close);
+  if (wxLook.flash > 0) skyNow.lerp(wxTmp.setRGB(0.85, 0.88, 1), 0.5 * wxLook.flash);
+}
+// the blocks' daylight: dimmed by WEATHER.dim x R in thunder (looks only: skyDay never changes, M3); a flash lights everything up
+function weatherDayTint() {
+  DAY_TINT.value.multiplyScalar(1 - WEATHER.dim * wxLook.thunder);
+  if (wxLook.flash > 0) { DAY_TINT.value.r += 0.55 * wxLook.flash; DAY_TINT.value.g += 0.58 * wxLook.flash; DAY_TINT.value.b += 0.65 * wxLook.flash; }
+}
+// today's clouds: more of the pattern shows as the cover grows (see cloudGeo), greyer and thicker, darker in thunder; they fade by close
+function weatherClouds(day) {
+  CLOUD_CUT.value = 1 - wxLook.cover;
+  const g = weatherGrey() / WEATHER.grey;
+  cloudMat.color.lerp(wxTmp.copy(WX_GREY).multiplyScalar((0.02 + 0.98 * day) * (1 - 0.5 * wxLook.thunder) * 0.85), g);
+  cloudMat.opacity = (0.85 + 0.1 * g) * (1 - wxLook.close);
+  for (const c of clouds) c.visible = wxLook.close < 0.98;
+}
+// the haze: thick enough to hide things at the view's distance (95%), and the sky behind it
+function weatherFog() {
+  const s = wxLook.s;
+  if (s <= 0) return;
+  FOG.density.value += (3 / wxLook.view - FOG.density.value) * s;
+  FOG.max.value += (1 - FOG.max.value) * s;
+  scene.background.lerp(scene.fog.color, 0.85 * s);
+}
+// what's drawn: rain streaks (up to 3000 in a 40-block ring, falling 20 blocks a second, slanted by the wind, splashing at the rain
+// stop), snowflakes (up to 2000, 2-3 a second, swaying; driven sideways in a blizzard), blowing sand (up to 1500 low grains), and
+// lightning (a jagged bolt for 0.3 s and two flashes; thunder after distance / 340 s). Drops start above you and stop at their
+// column's rain stop, so none fall under a roof.
+let wxDraw = null;
+function makeWeatherDraw() {
+  const geo = (n, per) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * per), 3)); g.setDrawRange(0, 0); return g; };
+  const add = o => { o.frustumCulled = false; o.renderOrder = 3; scene.add(o); return o; };
+  const pts = (n, size, opacity) => add(new THREE.Points(geo(n, 3), new THREE.PointsMaterial({ size, sizeAttenuation: true, transparent: true, opacity, depthWrite: false, fog: false })));
+  const lines = (n, opacity) => add(new THREE.LineSegments(geo(n, 6), new THREE.LineBasicMaterial({ transparent: true, opacity, depthWrite: false, fog: false })));
+  const drops = n => Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, stop: 0, on: false, ph: Math.random() * 6.283, life: 0 }));
+  return { rain: lines(3000, 0.5), snow: pts(2000, 0.13, 0.9), sand: pts(1500, 0.09, 0.8), splash: pts(400, 0.07, 0.7), bolt: lines(48, 1),
+    rd: drops(3000), sd: drops(2000), gd: drops(1500), sp: [], bolts: [], boltsM: -1, last: worldClock, flashT: 9, flashAmt: 0, boltT: 9, thunders: [], sndIn: 0 };
+}
+// a drop (or flake) placed afresh in a ring of radius R round the camera, starting above you (or, newly started, anywhere on its way
+// down, so rain doesn't arrive as a curtain); off where its column's rain stop is above where it would start
+function spawnDrop(d, cam, R, lo, hi) {   // (not within 2.5 blocks of the camera; starting lo to hi blocks above it)
+  const a = Math.random() * 6.283, r = Math.sqrt(6.25 + Math.random() * (R * R - 6.25)), x = cam.x + Math.cos(a) * r, z = cam.z + Math.sin(a) * r;
+  const stop = rainStop(Math.floor(x), Math.floor(z)) + 1, top = cam.y + lo + Math.random() * (hi - lo), was = d.on;
+  d.on = stop < top - 0.5 && x >= 0 && z >= 0 && x < WX && z < WZ;
+  d.x = x; d.z = z; d.stop = stop; d.y = was ? top : stop + Math.random() * (top - stop);
+}
+function drawBolt(D, x, z) {
+  const ground = rainStop(Math.floor(x), Math.floor(z)) + 1, top = Math.max(ground + 20, CLOUD.y), a = D.bolt.geometry.attributes.position.array;   // (from the clouds, Lift + 150)
+  let k = 0, px = x, py = top, pz = z;
+  const seg = (x1, y1, z1) => { if (k >= 48) return; a.set([px, py, pz, x1, y1, z1], 6 * k++); px = x1; py = y1; pz = z1; };
+  const steps = 12;
+  for (let i = 1; i <= steps; i++) {
+    seg(i === steps ? x : px + (Math.random() - 0.5) * 3, top + (ground - top) * i / steps, i === steps ? z : pz + (Math.random() - 0.5) * 3);
+    if (i === 4) {   // (a short fork)
+      const [bx, by, bz] = [px, py, pz];
+      for (let j = 0; j < 4; j++) seg(px + (Math.random() - 0.3) * 3, py - (top - ground) / steps * 0.8, pz + (Math.random() - 0.5) * 3);
+      px = bx; py = by; pz = bz;
+    }
+  }
+  D.bolt.geometry.setDrawRange(0, 2 * k); D.bolt.geometry.attributes.position.needsUpdate = true;
+  D.boltT = 0;
+}
+function updateWeatherDraw(dt) {
+  if (!wxDraw) wxDraw = makeWeatherDraw();
+  const D = wxDraw, mode = settings.weather || 'full', many = mode === 'full' ? 1 : mode === 'simple' ? 1 / 3 : 0, cam = camera.position, t = performance.now() / 1000;
+  const lit = Math.max(0.12, Math.min(1.4, DAY_TINT.value.g)), [wx, wz] = windDir(player.x, player.z);
+  // rain
+  {
+    const n = Math.round(3000 * wxLook.rain * many), a = D.rain.geometry.attributes.position.array, side = 2 + 3 * wxLook.thunder;
+    let k = 0;
+    for (let i = 0; i < 3000; i++) {
+      const d = D.rd[i];
+      if (i >= n) { d.on = false; continue; }
+      if (!d.on || d.y < d.stop) {
+        if (d.on && many === 1 && D.sp.length < 400 && Math.abs(d.stop - cam.y) < 24) D.sp.push({ x: d.x, y: d.stop + 0.05, z: d.z, t: 0.18 });
+        spawnDrop(d, cam, 40, 10, 30);
+        if (!d.on) continue;
+      }
+      d.y -= 20 * dt; d.x += wx * side * dt; d.z += wz * side * dt;
+      a.set([d.x, d.y, d.z, d.x - wx * side * 0.035, d.y + 0.65, d.z - wz * side * 0.035], 6 * k++);
+    }
+    D.rain.geometry.setDrawRange(0, 2 * k); D.rain.geometry.attributes.position.needsUpdate = true;
+    D.rain.material.color.setRGB(0.66 * lit, 0.74 * lit, 0.86 * lit);
+  }
+  // snow
+  {
+    const n = Math.round(2000 * wxLook.snow * many), a = D.snow.geometry.attributes.position.array, side = 0.5 + 9 * wxLook.blizzard, fall = 2.5 + 1.5 * wxLook.blizzard;
+    let k = 0;
+    for (let i = 0; i < 2000; i++) {
+      const d = D.sd[i];
+      if (i >= n) { d.on = false; continue; }
+      const bz = wxLook.blizzard > 0.5, ring = bz ? 20 : 30;   // (a blizzard: a 20-block ring, 6 below you to 12 above)
+      if (!d.on || d.y < d.stop || d.y < cam.y - 8 || (d.x - cam.x) ** 2 + (d.z - cam.z) ** 2 > (ring + 4) ** 2) { spawnDrop(d, cam, ring, bz ? -6 : 4, bz ? 12 : 20); if (!d.on) continue; }
+      d.y -= fall * dt; d.x += (wx * side + Math.sin(t * 1.7 + d.ph) * 0.45) * dt; d.z += (wz * side + Math.cos(t * 1.3 + d.ph) * 0.45) * dt;
+      a.set([d.x, d.y, d.z], 3 * k++);
+    }
+    D.snow.geometry.setDrawRange(0, k); D.snow.geometry.attributes.position.needsUpdate = true;
+    D.snow.material.color.setRGB(0.95 * lit, 0.96 * lit, lit);
+  }
+  // blowing sand: low grains carried by the wind, a few seconds each
+  {
+    const n = Math.round(1500 * wxLook.sand * many), a = D.sand.geometry.attributes.position.array;
+    let k = 0;
+    for (let i = 0; i < 1500; i++) {
+      const d = D.gd[i];
+      if (i >= n) { d.on = false; continue; }
+      if (!d.on || (d.life -= dt) <= 0 || (d.x - cam.x) ** 2 + (d.z - cam.z) ** 2 > 26 * 26) {   // (within 24 blocks, 0-3 over the ground)
+        const ang = Math.random() * 6.283, r = Math.sqrt(6.25 + Math.random() * (24 * 24 - 6.25)), x = cam.x + Math.cos(ang) * r, z = cam.z + Math.sin(ang) * r;
+        d.x = x; d.z = z; d.y = rainStop(Math.floor(x), Math.floor(z)) + 1 + Math.random() * 3; d.life = 1 + Math.random() * 3; d.speed = 7 + Math.random() * 5; d.on = true;
+      }
+      d.x += wx * d.speed * dt; d.z += wz * d.speed * dt; d.y += Math.sin(t * 3 + d.ph) * 0.6 * dt;
+      a.set([d.x, d.y, d.z], 3 * k++);
+    }
+    D.sand.geometry.setDrawRange(0, k); D.sand.geometry.attributes.position.needsUpdate = true;
+    D.sand.material.color.setRGB(0.84 * lit, 0.66 * lit, 0.42 * lit);
+  }
+  // splashes
+  {
+    const a = D.splash.geometry.attributes.position.array;
+    let k = 0;
+    D.sp = D.sp.filter(p => (p.t -= dt) > 0);
+    for (const p of D.sp) { p.y += 0.6 * dt; a.set([p.x, p.y, p.z], 3 * k++); }
+    D.splash.geometry.setDrawRange(0, k); D.splash.geometry.attributes.position.needsUpdate = true;
+    D.splash.material.color.setRGB(0.8 * lit, 0.85 * lit, 0.95 * lit);
+  }
+  // lightning: this minute's bolts (the same for everyone), each when the clock passes its second
+  const M = Math.floor(worldClock / 60);
+  if (M !== D.boltsM) { D.boltsM = M; D.bolts = boltsAt(M, weatherNow).map(([x, z, sec]) => ({ x, z, at: 60 * M + sec })); }
+  if (mode !== 'off') for (const b of D.bolts) if (D.last < b.at && worldClock >= b.at && worldClock - b.at < 1) {
+    const dx = b.x + 0.5 - player.x, dz = b.z + 0.5 - player.z, dist = Math.hypot(dx, dz);
+    if (dist > WEATHER.lightRange) continue;
+    const near = 1 - dist / WEATHER.lightRange;
+    D.flashT = 0; D.flashAmt = 0.35 + 0.65 * near;
+    if (mode === 'full') drawBolt(D, b.x + 0.5, b.z + 0.5);
+    const side = dist > 0.5 ? (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / dist : 0;
+    D.thunders.push({ at: t + dist / 340, vol: 0.3 + 0.7 * near, pan: side * 0.8, near: dist < 120 });
+  }
+  D.last = worldClock;
+  D.flashT += dt; D.boltT += dt;
+  const ft = D.flashT;
+  wxLook.flash = D.flashAmt * (1 - 0.6 * weatherYou.indoors) * (ft < 0.07 ? 1 : ft < 0.14 ? 0.15 : ft < 0.2 ? 0.75 : Math.max(0, 0.75 * (1 - (ft - 0.2) / 0.25)));   // (60% weaker indoors)
+  D.bolt.visible = D.boltT < 0.3;
+  D.bolt.material.color.setRGB(1, 1, 1);
+  // sounds: rain and wind loops (where you stand), thunder when it reaches you; muffled indoors
+  const ind = weatherYou.indoors;
+  D.thunders = D.thunders.filter(th => { if (t < th.at) return true; if (mode !== 'off') Sound.thunder(th.vol * (1 - 0.75 * ind), th.pan, th.near); return false; });
+  if ((D.sndIn -= dt) <= 0) {
+    D.sndIn = 0.25;
+    const on = mode !== 'off';
+    Sound.weather(on ? wxLook.rain : 0, on ? Math.max(0.3 * wxLook.snow, wxLook.blizzard, wxLook.sand, 0.15 * wxLook.thunder) : 0, ind);
+  }
 }
 // their pictures follow the sky at your own spot, wherever they're drawn (slots, the hand, others' hands, dropped ones): live =
 // "clock" shows frames[part of the day], "season" frames[season]. 0 before a world is open (frames[0], the row's pictures)
@@ -8821,29 +9326,32 @@ const cloudGeo = (() => {
   // smooth wrapping noise: coarse random grid, blended, plus a bit of fine detail
   const C = 8, coarse = []; for (let i = 0; i < C * C; i++) coarse.push(r());
   const cg = (x, z) => coarse[((z % C + C) % C) * C + ((x % C + C) % C)];
-  const filled = new Uint8Array(N * N);
+  const val = new Float32Array(N * N);   // (Beta 0.1.6.2: each cell's own value; it shows while that's over 1 - cover, see CLOUD_CUT)
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
     const fx = x / N * C, fz = z / N * C, ix = Math.floor(fx), iz = Math.floor(fz);
     const tx = smooth(0, 1, fx - ix), tz = smooth(0, 1, fz - iz);
     const v = (cg(ix, iz) * (1 - tx) + cg(ix + 1, iz) * tx) * (1 - tz) + (cg(ix, iz + 1) * (1 - tx) + cg(ix + 1, iz + 1) * tx) * tz;
-    filled[z * N + x] = v + (r() - 0.5) * 0.25 > 1 - CLOUD.coverage ? 1 : 0;
+    val[z * N + x] = v + (r() - 0.5) * 0.25;
   }
-  const at = (x, z) => filled[((z + N) % N) * N + ((x + N) % N)];
-  const pos = [], col = [], s = CLOUD.cell, h = CLOUD.thick;
-  const quad = (a, b, c, d, shade) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); for (let i = 0; i < 6; i++) col.push(shade, shade, shade); };
+  const at = (x, z) => val[((z + N) % N) * N + ((x + N) % N)];
+  // (each face carries its cell's value and, for a side, the neighbour's: a side shows while its cell does and the neighbour doesn't)
+  const pos = [], col = [], cv = [], s = CLOUD.cell, h = CLOUD.thick;
+  const quad = (a, b, c, d, shade, me, other) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); for (let i = 0; i < 6; i++) { col.push(shade, shade, shade); cv.push(me, other); } };
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
-    if (!at(x, z)) continue;
+    const me = at(x, z);
+    if (me <= 0) continue;   // (never shows, even at full cover)
     const x0 = x * s, x1 = x0 + s, z0 = z * s, z1 = z0 + s;
-    quad([x0, h, z0], [x0, h, z1], [x1, h, z1], [x1, h, z0], 1.0);        // top
-    quad([x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1], 0.72);       // bottom
-    if (!at(x - 1, z)) quad([x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0], 0.85);
-    if (!at(x + 1, z)) quad([x1, 0, z1], [x1, 0, z0], [x1, h, z0], [x1, h, z1], 0.85);
-    if (!at(x, z - 1)) quad([x1, 0, z0], [x0, 0, z0], [x0, h, z0], [x1, h, z0], 0.8);
-    if (!at(x, z + 1)) quad([x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1], 0.8);
+    quad([x0, h, z0], [x0, h, z1], [x1, h, z1], [x1, h, z0], 1.0, me, -9);        // top
+    quad([x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1], 0.72, me, -9);       // bottom
+    if (at(x - 1, z) < me) quad([x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0], 0.85, me, at(x - 1, z));
+    if (at(x + 1, z) < me) quad([x1, 0, z1], [x1, 0, z0], [x1, h, z0], [x1, h, z1], 0.85, me, at(x + 1, z));
+    if (at(x, z - 1) < me) quad([x1, 0, z0], [x0, 0, z0], [x0, h, z0], [x1, h, z0], 0.8, me, at(x, z - 1));
+    if (at(x, z + 1) < me) quad([x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1], 0.8, me, at(x, z + 1));
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('cv', new THREE.Float32BufferAttribute(cv, 2));
   return geo;
 })();
 const cloudMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, fog: false, side: THREE.DoubleSide, depthWrite: false });
@@ -8851,6 +9359,15 @@ const cloudMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: 
 // each copy is drawn twice: first invisibly to record only the nearest surface, then in colour on just that surface.
 cloudMat.depthFunc = THREE.LessEqualDepth;
 const cloudDepthMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+// (Beta 0.1.6.2) the cut: a cell shows while its value is over it (1 - cover: CLOUD.coverage's on a clear day; see weatherClouds)
+const CLOUD_CUT = { value: 1 - CLOUD.coverage };
+const cloudCut = shader => {
+  shader.uniforms.cloudCut = CLOUD_CUT;
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cv;\nvarying vec2 vCv;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCv = cv;');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float cloudCut;\nvarying vec2 vCv;')
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vCv.x <= cloudCut || vCv.y > cloudCut) discard;');
+};
+cloudMat.onBeforeCompile = cloudCut; cloudDepthMat.onBeforeCompile = cloudCut;
 const clouds = [];
 for (let i = 0; i < 9; i++) {
   const g = new THREE.Group();
@@ -8864,6 +9381,7 @@ function updateSky(dt) {
   worldClock += dt;
   timeOfDay = timeAt(worldClock, player ? player.z : WZ / 2);
   if (player) updateLive();   // (Beta 0.1.6.1: the Clock's and Calendar's pictures)
+  weatherLookStep(dt);   // (Beta 0.1.6.2: the weather's looks, eased)
   const ang = timeOfDay * Math.PI * 2;
   const sunDir = new THREE.Vector3(Math.cos(ang), Math.sin(ang), 0.25).normalize(); // rises in the east (+x), sets in the west
   const height = sunDir.y;
@@ -8872,12 +9390,14 @@ function updateSky(dt) {
   const dusk = Math.pow(Math.max(0, 1 - Math.abs(height) / 0.35), 1.5) * 0.9; // orange glow around sunrise and sunset
 
   skyNow.copy(SKY_NIGHT).lerp(SKY_DAY, day).lerp(SKY_DUSK, dusk * (0.4 + 0.6 * day));
+  weatherSkyMix(day);   // (Beta 0.1.6.2: grey in cloud and rain, dust in a sandstorm, pale in fog, a lightning flash)
   scene.background.copy(skyNow);
   scene.fog.color.copy(skyNow);
 
   // blocks fade to pitch black at night (only torches will light things up)
   const b = day;
   DAY_TINT.value.setRGB(b * (0.82 + 0.18 * day) + dusk * 0.06, b * (0.88 + 0.12 * day), b);
+  weatherDayTint();   // (Beta 0.1.6.2: dimmer in thunder, a lightning flash)
 
   const cam = camera.position;
   sun.position.copy(cam).addScaledVector(sunDir, SKY_DIST);
@@ -8899,10 +9419,13 @@ function updateSky(dt) {
   sun.material.color.setRGB(1, 0.95 - dusk * 0.25, 0.7 - dusk * 0.35);
   moon.material.opacity = 1 - day * 0.7;
   moonGlow.material.opacity = 0.12 * (1 - day);
+  const veil = weatherVeil();   // (Beta 0.1.6.2: behind thick cloud, sun, moon and stars fade away)
+  sun.material.opacity = veil; sunGlow.material.opacity = 0.25 * veil; moon.material.opacity *= veil; moonGlow.material.opacity *= veil;
+  if (veil <= 0) sun.visible = sunGlow.visible = moon.visible = moonGlow.visible = false;
   stars.position.copy(cam);
   // stars stay fixed in place; they start appearing halfway through sunset (sun on the horizon, day ≈ 0.43)
   // and are gone again by the middle of sunrise
-  stars.material.opacity = 1 - smooth(0.12, 0.44, day);
+  stars.material.opacity = (1 - smooth(0.12, 0.44, day)) * veil;
   stars.visible = stars.material.opacity > 0;
 
   // clouds: drift slowly, follow the player in whole pattern-sized steps, tint with the time of day
@@ -8912,6 +9435,7 @@ function updateSky(dt) {
   clouds.forEach((m, i) => m.position.set(ox + (i % 3) * P, CLOUD.y, oz + Math.floor(i / 3) * P));
   tmpColor.setRGB(1, 1, 1).multiplyScalar(0.02 + 0.98 * day).lerp(SKY_DUSK, dusk * 0.35);
   cloudMat.color.copy(tmpColor);
+  weatherClouds(day);   // (Beta 0.1.6.2)
 }
 
 // textures are drawn crisp: sharp square pixels
@@ -10657,6 +11181,61 @@ const Sound = (() => {
     return out;
   }
   let riverGains = null;   // (the two loops' volumes, once a river has been heard)
+  // ---- the weather (Beta 0.1.6.2), made in code: rain (a hiss of noise round 2.5 kHz with drip ticks) and wind (pink noise in a
+  // band, with gusts) as seamless 8-second loops; thunder (a low rumble of brown noise, 2-5 s, with swells; close by, a crack first)
+  function seamLoop(raw, n, x, peak) {
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = raw[i];
+    for (let i = 0; i < x; i++) { const t = i / x; out[i] = raw[i] * Math.sqrt(t) + raw[n + i] * Math.sqrt(1 - t); }
+    let m = 0; for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(out[i]));
+    const s = m ? peak / m : 0;
+    for (let i = 0; i < n; i++) out[i] *= s;
+    return out;
+  }
+  function rainLoop(r, sr) {
+    const n = Math.floor(sr * 8), x = Math.floor(sr * 0.5), raw = new Float32Array(n + x);
+    for (let i = 0; i < raw.length; i++) raw[i] = r() * 2 - 1;
+    filter(raw, 'bp', 2500, 0.6, sr); filter(raw, 'lp', 7000, 0.7, sr);
+    let e = 0; for (let i = 0; i < raw.length; i++) e += raw[i] * raw[i];
+    const k = e ? 0.22 / Math.sqrt(e / raw.length) : 0;
+    for (let i = 0; i < raw.length; i++) raw[i] *= k;
+    for (let j = 0; j < 8 * 40; j++) {   // (drips: about 40 a second)
+      const len = Math.floor(sr * (0.003 + r() * 0.006)), o = Math.floor(r() * (raw.length - len)), f = 1500 + r() * 4500, a = 0.15 + 0.35 * r() * r();
+      for (let i = 0; i < len; i++) raw[o + i] += Math.sin(2 * Math.PI * f * i / sr) * Math.sin(Math.PI * i / len) * a;
+    }
+    return seamLoop(raw, n, x, 0.7);
+  }
+  function windLoop(r, sr) {
+    const n = Math.floor(sr * 8), x = Math.floor(sr * 0.5), raw = new Float32Array(n + x);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < raw.length; i++) { const w = r() * 2 - 1; b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; raw[i] = b0 + b1 + b2 + w * 0.1848; }
+    filter(raw, 'bp', 450, 0.45, sr); filter(raw, 'lp', 1800, 0.7, sr);
+    const p1 = r() * 6.283, p2 = r() * 6.283, p3 = r() * 6.283;   // (gusts that repeat with the loop)
+    for (let i = 0; i < raw.length; i++) { const t = i / n; raw[i] *= 0.55 + 0.25 * Math.sin(2 * Math.PI * t + p1) + 0.12 * Math.sin(6 * Math.PI * t + p2) + 0.08 * Math.sin(10 * Math.PI * t + p3); }
+    return seamLoop(raw, n, x, 0.7);
+  }
+  function thunderClap(r, sr, near) {
+    const len = 2 + r() * 3, n = Math.floor(sr * len), out = new Float32Array(n);
+    let br = 0;
+    for (let i = 0; i < n; i++) { br = 0.995 * br + (r() * 2 - 1) * 0.1; out[i] = br; }
+    filter(out, 'lp', 160 + r() * 140, 0.7, sr);
+    const swells = 2 + Math.floor(r() * 3), at = [], wid = [];
+    for (let k = 0; k < swells; k++) { at.push(0.05 + r() * len * 0.6); wid.push(0.25 + r() * 0.6); }
+    for (let i = 0; i < n; i++) {
+      const t = i / sr; let env = 0;
+      for (let k = 0; k < swells; k++) env += Math.exp(-(((t - at[k]) / wid[k]) ** 2)) * (1 - 0.15 * k);
+      out[i] *= env * Math.min(1, t / 0.04) * Math.min(1, (len - t) / 0.6);
+    }
+    if (near) {   // (close by: a sharp crack first)
+      const cn = Math.floor(sr * 0.25), c = new Float32Array(cn);
+      for (let i = 0; i < cn; i++) c[i] = r() * 2 - 1;
+      filter(c, 'hp', 700, 0.7, sr); filter(c, 'lp', 6000, 0.7, sr);
+      let m = 0; for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(out[i]));
+      for (let i = 0; i < cn; i++) out[i] += c[i] * Math.exp(-i / (sr * 0.05)) * 1.6 * (m || 1);
+    }
+    return finish(out, sr, 0.9);
+  }
+  let weatherGains = null, weatherLp = null;   // (the rain and wind loops' volumes and their muffle, once there's been weather)
   const ANIMAL_VOICES = { cluck: [cluck, 57000], quack: [quack, 58000], bleat: [bleat, 59000], grunt: [grunt, 60000], roar: [roar, 66000] };
   function buildBank() {
     bank = {};
@@ -10699,6 +11278,18 @@ const Sound = (() => {
       const data = riverLoop(rng(seed), sr, rapids), b = ctx.createBuffer(1, data.length, sr);
       b.copyToChannel(data, 0);
       bank.river[kind] = b;
+    }
+    bank.weather = {};
+    for (const [kind, make, seed] of [['rain', rainLoop, 71000], ['wind', windLoop, 72000]]) {
+      const data = make(rng(seed), sr), b = ctx.createBuffer(1, data.length, sr);
+      b.copyToChannel(data, 0);
+      bank.weather[kind] = b;
+    }
+    bank.thunder = { far: [], near: [] };
+    for (let v = 0; v < VARIANTS; v++) for (const kind of ['far', 'near']) {
+      const data = thunderClap(rng(73000 + v * 31 + (kind === 'near' ? 500 : 0)), sr, kind === 'near'), b = ctx.createBuffer(1, data.length, sr);
+      b.copyToChannel(data, 0);
+      bank.thunder[kind].push(b);
     }
     bank.growl = { say: [] };
     for (let v = 0; v < VARIANTS; v++) {
@@ -10935,6 +11526,26 @@ const Sound = (() => {
       riverGains.forEach((g, i) => g.gain.setTargetAtTime(want[i], ctx.currentTime, 0.35));
     },
     get riverLevels() { return riverGains ? riverGains.map(g => g.gain.value) : null; },   // (testing)
+    // (Beta 0.1.6.2) the weather where you stand: rain and wind 0-1, indoors 0-1 (muffled through a low-pass down to 500 Hz, and up
+    // to 12 dB quieter); the loops start the first time there's any, and glide to new levels over about 3 seconds (the Block slider)
+    weather(rain, wind, indoors) {
+      if (!ctx || !bank || !bank.weather) return;
+      const k = (muted ? 0 : levels.master * levels.block) * (1 - 0.75 * indoors), want = [0.5 * rain * k, 0.5 * wind * k];
+      if (!weatherGains) {
+        if (want[0] <= 0 && want[1] <= 0) return;
+        weatherLp = ctx.createBiquadFilter(); weatherLp.type = 'lowpass'; weatherLp.frequency.value = 20000; weatherLp.connect(master);
+        weatherGains = ['rain', 'wind'].map(kind => {
+          const src = ctx.createBufferSource(), g = ctx.createGain();
+          src.buffer = bank.weather[kind]; src.loop = true; g.gain.value = 0;
+          src.connect(g).connect(weatherLp); src.start();
+          return g;
+        });
+      }
+      weatherGains.forEach((g, i) => g.gain.setTargetAtTime(want[i], ctx.currentTime, 1));
+      weatherLp.frequency.setTargetAtTime(500 * Math.pow(40, 1 - indoors), ctx.currentTime, 0.3);
+    },
+    thunder(vol, pan, near) { if (bank && bank.thunder) play('thunder', near ? 'near' : 'far', vol, 1, pan, 'block'); },
+    get weatherLevels() { return weatherGains ? weatherGains.map(g => g.gain.value) : null; },   // (testing)
     throw() { play('throw', 'say', 0.7, 1); },   // you threw something (others hear it with Sound.at)
     // a sound from a spot in the world ('throw', 'splat'): quieter the further away, panned left/right
     at(voice, vol, pan, ch = 'mob') { if (vol > 0.01) play(voice, 'say', vol, 1, pan, ch); },
@@ -11099,7 +11710,7 @@ function updateSaveText() {
 }
 
 // ---- Settings (saved in this browser) ----
-const settings = { sens: 100, fov: 75, renderDist: 10, gui: 0, info: true, autosave: true, vol: { master: 100, block: 100, player: 100, mob: 100, music: 100 } };
+const settings = { sens: 100, fov: 75, renderDist: 10, gui: 0, info: true, autosave: true, weather: 'full', vol: { master: 100, block: 100, player: 100, mob: 100, music: 100 } };
 try {
   const saved = JSON.parse(localStorage.getItem('cubeland-settings')) || {};
   Object.assign(settings, saved, { vol: Object.assign(settings.vol, saved.vol) });
@@ -11118,6 +11729,8 @@ function applySettings() {
   applyRenderDist();
   document.getElementById('set-sound').textContent = Sound.muted ? 'Off' : 'On';
   document.getElementById('set-info').textContent = settings.info ? 'Shown' : 'Hidden';
+  if (!['full', 'simple', 'off'].includes(settings.weather)) settings.weather = 'full';
+  document.getElementById('set-weather').textContent = { full: 'Full', simple: 'Simple', off: 'Off' }[settings.weather];
   document.getElementById('set-autosave').textContent = settings.autosave ? 'On (every 30 seconds)' : 'Off';
   updateSaveText();
   for (const r of volSliders) { r.value = settings.vol[r.dataset.vol]; r.nextElementSibling.textContent = r.value + '%'; }
@@ -11130,6 +11743,7 @@ document.getElementById('set-render').addEventListener('input', e => { settings.
 document.getElementById('set-gui').addEventListener('input', e => { settings.gui = +e.target.value; applySettings(); fitFontSizes(); setTimeout(layoutHearts); });   // (the HUD round the hotbar is placed again at the new size)
 document.getElementById('set-sound').addEventListener('click', () => { Sound.toggleMute(); applySettings(); });
 document.getElementById('set-info').addEventListener('click', () => { settings.info = !settings.info; applySettings(); });
+document.getElementById('set-weather').addEventListener('click', () => { settings.weather = { full: 'simple', simple: 'off', off: 'full' }[settings.weather] || 'full'; applySettings(); });   // (Beta 0.1.6.2)
 document.getElementById('set-autosave').addEventListener('click', () => { settings.autosave = !settings.autosave; applySettings(); });
 const showSettings = open => { if (open) applySettings(); settingsEl.style.display = open ? 'flex' : 'none'; };
 document.getElementById('mm-settings').addEventListener('click', () => showSettings(true));
@@ -12637,7 +13251,7 @@ function cowThink(m, dt) {
     if (mum && d2(mum) > 16) { walkToward(m, mum.x, mum.z, dt); return true; }
   }
   // standing about and not very happy: graze (if it's on grass)
-  if (m.state !== 'walk' && m.happy < COW.grazeBelow && (m.grazeIn -= dt) <= 0) {
+  if (m.state !== 'walk' && !m.shelterCall && m.happy < COW.grazeBelow && (m.grazeIn -= dt) <= 0) {   // (not while sheltering)
     m.grazeIn = 5 + Math.random() * 10;
     if (grazable(getBlock(Math.floor(m.x), Math.floor(m.y) - 1, Math.floor(m.z)))) { m.grazing = COW.grazeTime; return true; }
   }
@@ -12857,7 +13471,7 @@ function animalThink(m, dt) {
     return true;
   }
   // a duck: keeps to the water
-  if (m.type === 'duck' && duckWater(m, dt)) return true;
+  if (m.type === 'duck' && !m.shelterCall && duckWater(m, dt)) return true;   // (not while sheltering from a storm)
   // looking for a mate (grown, happy, not crowded, with room in the chunk for young)
   const mate = m.mate;
   if (mate) {
@@ -12881,7 +13495,7 @@ function animalThink(m, dt) {
     if (mum && d2(mum) > 16) { walkToward(m, mum.x, mum.z, dt); return true; }
   }
   // standing about: forage now and then (while not very happy, for most)
-  if (A.forage && m.state !== 'walk' && m.happy < A.forage.below && (m.grazeIn -= dt) <= 0) {
+  if (A.forage && m.state !== 'walk' && !m.shelterCall && m.happy < A.forage.below && (m.grazeIn -= dt) <= 0) {   // (not while sheltering)
     m.grazeIn = randIn(A.forage.every);
     if (canForage(m, bx, by, bz)) { m.grazing = A.forage.time; return true; }
   }
@@ -13028,7 +13642,7 @@ function duckWater(m, dt) {
     }
     return false;
   }
-  if (!m.waterGoal && (m.waterCheck = (m.waterCheck || 0) - dt) <= 0) {
+  if (!m.waterGoal && (m.waterCheck = (m.waterCheck || 0) - dt * (m.rainBoost || 1)) <= 0) {   // (in the rain: twice as often)
     m.waterCheck = 3;
     const x = Math.floor(m.x), y = Math.floor(m.y), z = Math.floor(m.z), R = A.waterRange;
     let best = Infinity;
@@ -13195,7 +13809,8 @@ function updateMobs(dt) {
     else {
       m.root.visible = true;   // (a cow back within the render distance)
       // wander: stand around for a bit, then walk somewhere for a bit. After being hit, run away from the player.
-      m.timer -= dt;
+      m.timer -= dt * (m.rainBoost || 1);   // (a duck in the rain wanders twice as often: see What the weather does)
+      if (t.cow || t.animal || MW().who[m.type]) shelterCheck(m, dt);
       m.attackCool = Math.max(0, (m.attackCool || 0) - dt);
       if (t.animal) animalAlert(m, dt);   // (running from a bear, a deer from you, a bear guarding its cubs: see Animals)
       const pdist = Math.hypot(m.x - player.x, m.z - player.z);
@@ -13271,13 +13886,15 @@ function updateMobs(dt) {
         // (grazing, going to a mate, a calf following: see Cows)
       } else if (t.animal && animalThink(m, dt)) {
         // (foraging, hunting, going to a mate, the young following, a duck keeping to the water: see Animals)
+      } else if (shelterWalk(m, dt)) {
+        // (sheltering from the weather: see What the weather does)
       } else if (m.timer <= 0) {
         if (m.state === 'idle') { m.state = 'walk'; m.timer = 1.5 + Math.random() * 4; m.turnTo = m.yaw + (Math.random() - 0.5) * Math.PI * 1.6; }
         else { m.state = 'idle'; m.timer = 1 + Math.random() * 5; }
       }
       if (m.state === 'walk' && m.flee <= 0 && m.turnTo !== undefined)
         m.yaw += Math.atan2(Math.sin(m.turnTo - m.yaw), Math.cos(m.turnTo - m.yaw)) * Math.min(1, dt * 3);
-      const sp = m.state === 'walk' ? t.speed * (m.flee > 0 ? 2.4 : hunting ? 1.6 : m.chase ? 1.5 : 1) * (hunting && pdist < t.reach * 0.7 ? 0 : 1) * (m.backing ? -0.6 : 1) : 0;
+      const sp = (m.state === 'walk' ? t.speed * (m.flee > 0 ? 2.4 : hunting ? 1.6 : m.chase ? 1.5 : 1) * (hunting && pdist < t.reach * 0.7 ? 0 : 1) * (m.backing ? -0.6 : 1) : 0) * mobWindSlow(m, dt);
       const tvx = -Math.sin(m.yaw) * sp, tvz = -Math.cos(m.yaw) * sp;   // front of the model is its north side
       const acc = Math.min(1, dt * (m.onGround ? 10 : 2));
       m.vx += (tvx - m.vx) * acc; m.vz += (tvz - m.vz) * acc;
@@ -13349,16 +13966,17 @@ function updateMobs(dt) {
       const bx = Math.floor(m.x), by = Math.floor(m.y + 0.4), bz = Math.floor(m.z);
       m.sky = skyExposure(bx, by, bz, new Map());
       m.torch = LIGHT_CURVE(lightAt(bx, by, bz));
+      m.rainOn = isWetKind(weatherNow(m.x, m.z).kind);   // (Beta 0.1.6.2: rain or snow falling here puts out burning)
     }
     const dtint = DAY_TINT.value, s = m.sky === undefined ? 1 : m.sky, tl = Math.max(m.torch || 0, heldLightAt(m.x, m.y + 0.8, m.z));
     m.light.setRGB(Math.max(dtint.r * s, tl * TORCH_COLOR.r), Math.max(dtint.g * s, tl * TORCH_COLOR.g), Math.max(dtint.b * s, tl * TORCH_COLOR.b));
     // glow: lights himself up, so he shows at full brightness in the dark (fades in as night falls)
     if (t.glow) { const gl = 1 - skyDay; m.light.setRGB(Math.max(m.light.r, gl), Math.max(m.light.g, gl), Math.max(m.light.b, gl)); }
     if (t.faint) m.light.setRGB(Math.max(m.light.r, t.faint), Math.max(m.light.g, t.faint), Math.max(m.light.b, t.faint));
-    // burning: in daylight with open sky straight above its head (and not in water). The host's game does the damage.
+    // burning: in daylight with open sky straight above its head (and not in water, nor in the rain or snow). The host's game does the damage.
     const hx = Math.floor(m.x), hz = Math.floor(m.z);
     m.burning = t.burns && !m.dead && skyDayAt(m.x, m.z) > 0.6 && hx >= 0 && hz >= 0 && hx < WX && hz < WZ &&
-      Math.floor(m.y + m.height) > colSkyTop(hx, hz) && !waterAt(m.x, m.y + 0.5, m.z);
+      Math.floor(m.y + m.height) > colSkyTop(hx, hz) && !waterAt(m.x, m.y + 0.5, m.z) && !m.rainOn;
     if (m.burning) {
       if (!Net.client && (m.burnIn = (m.burnIn ?? 1) - dt) <= 0) { m.burnIn = 1; hurtMob(m, 1); }
       m.light.lerp(new THREE.Color(1, 0.55, 0.15), 0.35 + 0.2 * Math.sin(performance.now() / 60));   // orange flicker
@@ -15433,15 +16051,16 @@ function tickFarm(dt) {
     setBlock(x, y, z, 2);
   }
 }
-// which soil is wet: soil touching water (above or beside it), and soil joined to that through other tilled soil,
-// up to FARM.wetReach blocks away. Plain grass or dirt in between stops it.
+// which soil is wet: soil touching water (above or beside it) or rained on lately (Beta 0.1.6.2: see rainSoaked), and soil joined
+// to that through other tilled soil, up to FARM.wetReach blocks away. Plain grass or dirt in between stops it.
 function updateWetSoil() {
   if (!soils.size) return;
-  const dist = new Map(), queue = [];
+  const dist = new Map(), queue = [], M = Math.floor(worldClock / 60);
   for (const i of soils) {
     const [x, y, z] = fromIdx(i);
     for (const [dx, dy, dz] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]])
       if (isWater(getBlock(x + dx, y + dy, z + dz))) { dist.set(i, 0); queue.push(i); break; }
+    if (!dist.has(i) && rainSoaked(x, y, z, M)) { dist.set(i, 0); queue.push(i); }   // (Beta 0.1.6.2: rained on lately, see the weather)
   }
   for (let q = 0; q < queue.length; q++) {
     const i = queue[q], d = dist.get(i);
@@ -17133,6 +17752,7 @@ function earthWorkerSource() {
     ...EARTH_TREE_FNS.map(f => f.toString()),
     earthSpawn.toString(),
     earthPack.toString(),
+    earthWeatherCells.toString(),
     // (what the drawing calls: a tree's blocks as [x, y, z, id] in the order they went in, or null for none; whether a block is leaves)
     'self.__EARTH_PLAN_TREE = (name, x, y, z) => { const g = treeShape(name, x, y, z); if (!g.size) return null; const out = [];',
     '  for (const [i, id] of g) out.push([i % WX, Math.floor(i / (WX * WZ)), Math.floor(i / WX) % WZ, id]); return out; };',
@@ -17153,7 +17773,7 @@ function earthWorkerSource() {
     '      WY = 2 * P.Room; TRANSP = new Set(m.transp || []);',
     '      const t1 = performance.now(), stairs = P.FindStairs(new Set(m.skip || []));   // (Beta 0.1.5.5: the staircases, never near the chunks in skip)',
     '      P.SetStairs(stairs);',
-    '      postMessage({ kind: "plan", ms: Math.round(t1 - t0), stairMs: Math.round(performance.now() - t1), room: P.Room, planHash: P.PlanHash >>> 0, stairs, biome: P.Biome.slice(), cell: P.Cell, n: P.N, ...(m.share ? { from: P.__export() } : {}) });',
+    '      postMessage({ kind: "plan", ms: Math.round(t1 - t0), stairMs: Math.round(performance.now() - t1), room: P.Room, planHash: P.PlanHash >>> 0, stairs, biome: P.Biome.slice(), cell: P.Cell, n: P.N, wx: earthWeatherCells(P, m.size, ' + NUMBERS.WEATHER.cell + '), wind: { n: P.N, cell: P.Cell, a: [P.WX, P.WZ, P.MX, P.MZ].map(a => Float64Array.from(a)) }, ...(m.share ? { from: P.__export() } : {}) });',
     '    } else if (m.kind === "testoff") { P.SetTestOff(m.off);',
     '    } else if (m.kind === "spawn") {',
     '      const [x, z] = earthSpawn(P); postMessage({ kind: "spawn", x, z });',
@@ -17514,7 +18134,8 @@ function frame(now) {
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
   // swimming: in water when your legs or waist are under the surface
   const swimming = !player.fly && (waterAt(player.x, player.y + 0.2, player.z) || waterAt(player.x, player.y + 0.9, player.z));
-  const speed = player.fly ? 11 : (keys.ShiftLeft || keys.ShiftRight ? 6.2 : 4.3) * (swimming ? 0.55 : 1);
+  const windF = worldLoaded ? weatherYouStep(dt, fx * cos - fz * sin, -fx * sin - fz * cos, player.fly) : 1;   // (Beta 0.1.6.2: see What the weather does)
+  const speed = player.fly ? 11 : (keys.ShiftLeft || keys.ShiftRight ? 6.2 : 4.3) * (swimming ? 0.55 : 1) * windF;
   let tx = (fx * cos - fz * sin) * speed;
   let tz = (-fx * sin - fz * cos) * speed;
   // (Beta 0.1.5.4) a river carries you: its current is added to where you're heading. It's the water at your waist, or if your
@@ -17588,6 +18209,7 @@ function frame(now) {
   camera.rotation.x = player.pitch;
   panorama(dt);
   updateSky(dt);
+  if (worldLoaded) updateWeatherDraw(dt);   // (Beta 0.1.6.2: rain, snow, sand, lightning and their sounds)
   updateMobs(worldLoaded && (locked || invOpen || Net.hosting) || Net.client ? dt : 0);   // (mobs wait while you're paused, like the rest of the world; a joined game follows the host)
   updateDrops(dt);
   updateFalls(dt);
@@ -17614,6 +18236,7 @@ function frame(now) {
   }
   FOG.density.value = underwater ? 0.22 : fogThickness();
   FOG.max.value = underwater ? 0.97 : 0.82;
+  if (!underwater) weatherFog();   // (Beta 0.1.6.2: fog, a sandstorm or a blizzard closes the view)
   const far = underwater ? 40 : 1000;     // underwater you can't see far, and the sky and clouds vanish in the murk
   if (camera.far !== far) { camera.far = far; camera.updateProjectionMatrix(); }
   underwaterEl.style.display = underwater ? 'block' : 'none';
@@ -17687,7 +18310,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   }
   HOTBAR[act] = keep;
   table('numbers', { STACK_MAX, SMELT_TIME, BURN_TIMES, FARM, CROPS: CROP, SAPLING, DURABILITY, ARMOR_DURABILITY, ARMOR_SHARE, PICK_TIER, STRATA_PICKAXE, PICK_STAGES,
-    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER: { S24 } });
+    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER });
   // smelting: the fuel and the smelts by key, in the Kiln's and Foundry's order (the deep layers' smelts, tall: true, are
   // in SMELTS only while tall worlds are on, so they're also checked on their own against the strata)
   const S = D.smelting, key = id => blockKey(id) || `(no block ${id})`, sd = [];
@@ -17778,6 +18401,19 @@ if (/[?&]datacheck\b/.test(location.search)) {
       (a.biomes || []).forEach(b => { if (!BIOME_NAMES.includes(b)) md.push(`${at}.biomes: "${b}" isn't a biome`); });
       (a.prey || []).forEach(p => { if (!animalTypes.includes(p)) md.push(`${at}.prey: "${p}" isn't an animal`); });
       for (const f of ['group', 'cubs', 'layTime', 'scratchTime', 'peckTime']) if (a[f] !== undefined && !(Array.isArray(a[f]) && a[f].length === 2 && a[f][0] <= a[f][1])) md.push(`${at}.${f}: should be [fewest, most]`);
+    }
+    // sheltering from the weather (Beta 0.1.6.2): the fields the code reads; who's names are mobs, each most, storms or worst
+    const WS = M.WEATHER;
+    if (WS !== undefined) {
+      fieldsKnown([WS], ['shelterAt', 'clearAt', 'shelterRange', 'giveUp', 'who', 'duckRainBoost'], 'mobs.WEATHER', md);
+      for (const f of ['shelterAt', 'clearAt', 'shelterRange']) if (!Number.isInteger(WS[f])) md.push(`mobs.WEATHER: ${f} is a whole number`);
+      for (const f of ['giveUp', 'duckRainBoost']) if (!(typeof WS[f] === 'number' && WS[f] > 0)) md.push(`mobs.WEATHER: ${f} is a number above 0`);
+      if (!(WS.clearAt <= WS.shelterAt)) md.push('mobs.WEATHER: clearAt is at most shelterAt');
+      for (const [t, w] of Object.entries(WS.who || {})) {
+        if (t.startsWith('_')) continue;
+        if (!M.MOBS.some(r => r.type === t)) md.push(`mobs.WEATHER.who: "${t}" isn't a mob`);
+        if (!['most', 'storms', 'worst'].includes(w)) md.push(`mobs.WEATHER.who.${t}: "${w}" isn't most, storms or worst`);
+      }
     }
   }
   out.mobs = md;
@@ -18104,7 +18740,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   }
   out.worldgen = wd;
   // every file's own fields (numbers: its diff already covers them), and no data file the game doesn't read
-  const TOP = { smelting: ['FUEL', 'SMELTS'], recipes: ['RECIPES', 'CUTTER'], creative: ['TABS'], mobs: ['MOBS', 'LAYER_BOOST', 'GLOOM_FADE', 'COW', 'ANIMALS'],
+  const TOP = { smelting: ['FUEL', 'SMELTS'], recipes: ['RECIPES', 'CUTTER'], creative: ['TABS'], mobs: ['MOBS', 'LAYER_BOOST', 'GLOOM_FADE', 'COW', 'ANIMALS', 'WEATHER'],
     'texture-names': ['TEXTURE_SPELLINGS', 'TEXTURE_BORROWS', 'FONT_NAMES'], blocks: [...BLOCK_TABLES, 'FORM_NAMES'], worldgen: ['ORE_VEINS', 'BADLANDS_BANDS', 'TREE_PATCH', 'TREE_MIX', 'TREE_EXTRA', 'TREE_SHAPES', 'WILD_CROPS', 'DEAD_BUSHES'] };
   for (const [name, known] of Object.entries(TOP)) for (const f of Object.keys(D[name] || {})) if (!f.startsWith('_') && !known.includes(f)) out[name].push(`${name}.${f}: isn't something the game reads`);
   out.files = Object.keys(D).filter(name => !(name in out)).map(name => `data/${name}.json isn't a file the game reads`);
