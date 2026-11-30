@@ -605,7 +605,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- the ?v= number changes with every update (publish-update.ps1 sets it), so browsers fetch the new textures instead of an old saved copy -->
 <!-- (textures.js also holds the shared data files, data/*.json, as window.GAME_DATA: see build-textures.ps1) -->
-<script src="textures.js?v=beta-0.1.6.3"></script>
+<script src="textures.js?v=beta-0.1.6.4"></script>
 <!-- Earthlike worlds: the plan and the land drawing (the desktop version's C#, translated), run in a Worker (see Earthlike worlds) -->
 <script type="text/plain" id="earth-src">
 // (made by cs2js.py from the desktop plan code: do not edit by hand; fixes go in the translator or the overrides)
@@ -6059,7 +6059,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 // the very first were 26.11.14_1, _2, _3).
 // publish-update.bat sets this for you each time you publish (don't edit it by hand).
 // Every published version stays playable in versions/<folder>/ (see versions.html).
-const GAME_VERSION = 'Beta 0.1.6.3';
+const GAME_VERSION = 'Beta 0.1.6.4';
 // compare two versions: negative if a is older than b, 0 if the same, positive if a is newer.
 // The old date versions come first, then Alpha, then Beta, then any other name; within those, by the numbers.
 function compareVersions(a, b) {
@@ -7095,6 +7095,12 @@ const TILE = 16;
 // the Cutter's saw blade spins: its two frames (cutter_saw_frame_0, cutter_saw_1) take turns being copied into the picture it's drawn with (cutter_saw; see spinSaw)
 const SAW_TILE = tile('cutter_saw'), SAW_FRAMES = [tile('cutter_saw_frame_0'), tile('cutter_saw_1')];
 const PW = TILE + 2; // tiles in the GPU atlas are padded by 1px on each side (see gpuAtlas)
+// (Beta 0.1.6.4) the seasons' looks' pictures (see seasonFlags and seasonShader): asked for here so they're in the atlas, and the
+// no-fruit leaves with their cut pictures (by the loop below). SEASON_TILES: bare twigs, flowers out of bloom, cherry blossom,
+// leaf litter, frost. SEASON_FRUIT: the leaves whose fruit comes and goes, by their picture (1 CHERRY, 2 ORANGE, 3 JUNIPER).
+const SEASON_TILES = ['leaves_bare_twigs', 'flower_green_leaves', 'cherry_blossom_overlay', 'leaf_litter', 'frost'].map(tile);
+const SEASON_FRUIT = { cherry_leaves: 1, orange_leaves: 2, juniper_leaves: 3 };
+for (const name in SEASON_FRUIT) if (`${name}_no_fruit` in (window.TEXTURES || {})) tile(`${name}_no_fruit`);
 // Cut-shape pictures (textures/blocks/shapes/<picture>_<shape>.png): a face of a slab, stairs, quarter or piece that only
 // fills some quarters of its block's face gets a picture with the frame drawn along its cut edges too. The quarters are
 // bits: 1 top-left, 2 top-right, 4 bottom-left, 8 bottom-right (as seen in the picture). All 4 is the normal picture, and
@@ -8645,6 +8651,242 @@ material.onBeforeCompile = shader => {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hazeAmount);
       #endif`);
 };
+const blockShader = material.onBeforeCompile;   // (the water's shader starts from this one; the blocks' adds the seasons' looks)
+// ---- (Beta 0.1.6.4) The seasons' looks on the blocks (seasons' looks rules section 3; the shares come from seasonCell) ----
+// Each chunk face that can change carries seas = (flags, its block's y, x, z) (see seasonMark). Once a game minute every weather
+// cell's shares go into a small texture (SEASON_U.seasCells), and the graphics card blends the 4 nearest cells by the block's own
+// x, z in whole numbers, works out the block's hashes and picks what it shows: so it draws exactly what the DRAWHASH test lines
+// say, and no chunk is rebuilt as the season turns. (Graphics cards without WebGL 2 draw today's looks.)
+// flags: bits 0-2 the leaves' family (1 red, 2 gold, 3 brown, 4 dry), 3-4 the fruit (SEASON_FRUIT), 5 straw, 6-7 the bloom start
+// (1-3: SEASON_BLOOM's), 8 the face takes frost, 9-10 litter (1 under autumn leaves, 2 under dry-season leaves)
+const SEASON_GPU = !!renderer.capabilities.isWebGL2;
+const SEASON_FAMILY = { red: 1, gold: 2, brown: 3, dry: 4 };
+const SEASON_BLOOM = [...new Set(Object.values(BLOCKS).filter(b => b.bloom).map(b => b.bloom))].sort((a, b) => a - b).slice(0, 3);
+const seasonBase = id => { let b = BLOCKS[id]; if (b && b.snowed) b = BLOCKS[b.inner]; if (b && b.form && BLOCKS[b.of]) b = BLOCKS[b.of]; return b; };   // (snow-logged: what it holds; a slab, stairs...: its block)
+const SEASON_BF = new Map();
+function seasonBlockFlags(id) {   // what a block takes, whatever face
+  let f = SEASON_BF.get(id);
+  if (f !== undefined) return f;
+  const b = seasonBase(id);
+  f = 0;
+  if (b && b.leaves) f |= (SEASON_FAMILY[b.season] || 0) | (SEASON_FRUIT[TILE_NAMES[b.t[0]]] || 0) << 3;
+  if (b && b.straw) f |= 32;
+  if (b && b.bloom) f |= (SEASON_BLOOM.indexOf(b.bloom) + 1) << 6;
+  SEASON_BF.set(id, f);
+  return f;
+}
+// frost on a top (rules C4): a whole block (no shape) or a piece, not a liquid, see-through only if leaves, not glass, not a burning
+// Kiln or Furnace, not snow (the Snow Block, Snowy Grass, snow layers and anything snow-logged)
+const seasonFrostTop = id => { const b = BLOCKS[id]; return !!b && !b.shape && !b.liquid && (!b.transparent || !!b.leaves) && b.sound !== 'glass' && !b.lit && !b.snowed && id !== SNOW_BLOCK && id !== SNOWY_GRASS; };
+// open sky: nothing opaque above (the column's sky top; leaves, glass and plants don't count), and outside the world
+const seasonOpen = (x, y, z) => x < 0 || z < 0 || x >= WX || z >= WZ || y >= WY || y > colSkyTop(x, z);
+// litter on the top of a "litter" block at (x, y, z) (rules C5): what lies over it, nothing solid on it and a leaf block with a
+// season within litterReach above with nothing but air, plants and leaves between. 0 none, 1 autumn leaves, 2 dry-season leaves
+function seasonLitter(x, y, z) {
+  const fam = b => b && b.leaves ? SEASON_FAMILY[b.season] || 0 : 0, a = getBlock(x, y + 1, z);
+  if (a && !(BLOCKS[a].shape === 'plant' && !BLOCKS[a].snowed)) return 0;
+  for (let k = 1; k <= SEASONLOOK.litterReach; k++) {
+    const id = getBlock(x, y + k, z);
+    if (!id) continue;
+    const b = BLOCKS[id];
+    if (isPieces(id)) {   // (by its first piece, 0-7, that's a leaf with a season)
+      const p = pieceMap.get(idx(x, y + k, z)) || [];
+      for (let s = 0; s < 8; s++) { const f = p[s] ? fam(BLOCKS[spotBlock(p[s])]) : 0; if (f) return f === 4 ? 2 : 1; }
+      return 0;
+    }
+    if (b.shape === 'plant') continue;
+    if (b.leaves) { const f = fam(b); if (f) return f === 4 ? 2 : 1; continue; }
+    return 0;
+  }
+  return 0;
+}
+// a whole block's face (buildChunk)
+function seasonCubeFlags(id, x, y, z, f) {
+  let fl = seasonBlockFlags(id);
+  const b = BLOCKS[id];
+  if (b.leaves) { if (seasonOpen(x + f.dir[0], y + f.dir[1], z + f.dir[2])) fl |= 256; }
+  else if (f.dir[1] > 0) {
+    if (seasonFrostTop(id) && seasonOpen(x, y + 1, z)) fl |= 256;
+    if (b.litter) fl |= seasonLitter(x, y, z) << 9;
+  }
+  return fl;
+}
+// a piece's face (addPieces): F the half-block spot in front of it; snowy: in a Pieces-in-snow block (no frost on its tops)
+function seasonPieceFlags(id, f, F, snowy) {
+  let fl = seasonBlockFlags(id);
+  const b = BLOCKS[id], open = () => seasonOpen(Math.floor(F[0] / 2), Math.floor(F[1] / 2), Math.floor(F[2] / 2));
+  if (b.leaves) { if (open()) fl |= 256; }
+  else if (f.dir[1] > 0 && !snowy && seasonFrostTop(id) && open()) fl |= 256;
+  return fl;
+}
+let seasSink = null;   // (the chunk being built: its seas numbers, 4 per vertex, filled in as faces with flags are added)
+function seasonMark(v0, v1, flags, x, y, z) {   // vertices v0 .. v1 - 1 (all of one block) get these
+  if (!seasSink || !flags) return;
+  while (seasSink.length < v0 * 4) seasSink.push(0);
+  for (let v = v0; v < v1; v++) seasSink.push(flags, y, x, z);
+}
+// the pictures: each one's no-fruit picture (its cut pictures too) and G, the mean r + g + b of its opaque green pixels (the recolour)
+const SEASON_TILE_TEX = new THREE.DataTexture(new Float32Array(ATLAS_COLS * ATLAS_ROWS * 4), ATLAS_COLS, ATLAS_ROWS, THREE.RGBAFormat, THREE.FloatType);
+SEASON_TILE_TEX.magFilter = SEASON_TILE_TEX.minFilter = THREE.NearestFilter; SEASON_TILE_TEX.generateMipmaps = false;
+function seasonTiles() {   // (again whenever the atlas is: the pictures load after it's first made, see loadCustomTextures)
+  const d = SEASON_TILE_TEX.image.data, px = g.getImageData(0, 0, TILE * NT, TILE).data, G = new Float32Array(NT);
+  for (let t = 0; t < NT; t++) {
+    let sum = 0, n = 0;
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      const i = (y * TILE * NT + t * TILE + x) * 4, r = px[i], gg = px[i + 1], b = px[i + 2];
+      if (px[i + 3] === 255 && gg > r && gg > b) { sum += r + gg + b; n++; }
+    }
+    G[t] = n ? sum / n : 1;
+    d[t * 4] = -1; d[t * 4 + 1] = G[t];
+  }
+  for (const name in SEASON_FRUIT) for (const sfx of ['', ...Object.keys(CUT_SHAPES).map(s => '_' + s), '_slab_side']) {
+    const a = TILE_OF[name + sfx], b = TILE_OF[name + '_no_fruit' + sfx];
+    if (a !== undefined && b !== undefined) { d[a * 4] = b; d[a * 4 + 2] = G[b]; }
+  }
+  SEASON_TILE_TEX.needsUpdate = true;
+}
+seasonTiles();
+const seasonTex = (w, h) => { const t = new THREE.DataTexture(new Float32Array(w * h * 4), w, h, THREE.RGBAFormat, THREE.FloatType); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; };
+const SEASON_U = {
+  seasOn: { value: 0 }, seasCells: { value: seasonTex(1, 1) }, seasTiles: { value: SEASON_TILE_TEX },
+  seasWin: { value: [0, 0, 1, 1] }, seasN: { value: [1, 1] }, seasSeed: { value: seed | 0 },
+  seasO: { value: SEASON_TILES.map(t => new THREE.Vector2(...atlasUV(t, 0, 0))) },
+  seasC: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+  seasBloom: { value: [0, 0, 0] }, seasBloomTop: { value: 0 },
+};
+// once a game minute (and when the window round you moves): every cell's shares into SEASON_U.seasCells. The whole world up to
+// 64 x 64 cells; a bigger world gets a 64 x 64 window round you, moved when you're 16 cells from its middle (the same as desktop)
+let seasM = null, seasWin = null;
+function seasonTick() {
+  if (!SEASON_GPU) return;
+  const cells = weatherCells();
+  if (!cells) return;
+  const L = SEASONLOOK, C = WEATHER.cell, nx = weatherCols(), nz = weatherRows(), wn = Math.min(nx, 64), wm = Math.min(nz, 64);
+  let ox = 0, oz = 0;
+  if (nx > wn || nz > wm) {
+    const pcx = fdiv(Math.floor(camera.position.x), C), pcz = fdiv(Math.floor(camera.position.z), C);
+    if (seasWin && Math.abs(pcx - (seasWin[0] + 32)) < 16 && Math.abs(pcz - (seasWin[1] + 32)) < 16) { ox = seasWin[0]; oz = seasWin[1]; }
+    else { ox = Math.max(0, Math.min(nx - wn, pcx - 32)); oz = Math.max(0, Math.min(nz - wm, pcz - 32)); }
+  }
+  const M = Math.floor(worldClock / 60);
+  if (M === seasM && seasWin && seasWin[0] === ox && seasWin[1] === oz) return;
+  seasM = M; seasWin = [ox, oz, wn, wm];
+  let tx = SEASON_U.seasCells.value;
+  if (tx.image.width !== wn * 3 || tx.image.height !== wm) { tx.dispose(); tx = SEASON_U.seasCells.value = seasonTex(wn * 3, wm); }
+  const d = tx.image.data;
+  for (let j = 0; j < wm; j++) for (let i = 0; i < wn; i++) {
+    const e = seasonCell(ox + i, oz + j, M), o = (j * wn + i) * 12;
+    d[o] = e.COL; d[o + 1] = e.BARE; d[o + 2] = e.PALE; d[o + 3] = e.LITTER;
+    d[o + 4] = e.STRAW; d[o + 5] = e.DRY; d[o + 6] = e.FROST; d[o + 7] = e.Ts;
+    d[o + 8] = e.CHERRY; d[o + 9] = e.ORANGE; d[o + 10] = e.JUNIPER; d[o + 11] = 0;
+  }
+  tx.needsUpdate = true;
+  const col = c => new THREE.Vector3(c[0] / 255, c[1] / 255, c[2] / 255);
+  SEASON_U.seasWin.value = seasWin; SEASON_U.seasN.value = [nx, nz];
+  SEASON_U.seasC.value = [col(L.colours.red), col(L.colours.gold), col(L.colours.brown), col(L.colours.pale), col(L.colours.straw)];
+  SEASON_U.seasBloom.value = [0, 1, 2].map(k => SEASON_BLOOM[k] || 0); SEASON_U.seasBloomTop.value = L.bloomTop;
+  SEASON_U.seasOn.value = 1;
+}
+// the block shader's part (after blockShader): see the notes above
+function seasonShader(shader) {
+  if (!SEASON_GPU) return;
+  Object.assign(shader.uniforms, SEASON_U);
+  const C = WEATHER.cell, W = (PW * ATLAS_COLS).toFixed(1), H = (PW * ATLAS_ROWS).toFixed(1);
+  // what the vertex shader hands each face (flat: the same over the face, nothing to blend): vSOff, added to the uv, shows another
+  // picture at the same spot (0: its own); vSBase, its own picture's corner (the overlays are read at the same spot of theirs);
+  // vSRec, the recolour: rgb the colour / G (by a pixel's r + g + b), a 0 none, 1 leaves (replaces), 2 + the share: straw;
+  // vSOver: 1 blossom, 2 litter, + 4 frost
+  const VARY = 'flat varying vec2 vSOff; flat varying vec2 vSBase; flat varying vec4 vSRec; flat varying float vSOver;';
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+      attribute vec4 seas;
+      uniform highp sampler2D seasCells;   // per weather cell: [COL BARE PALE LITTER] [STRAW DRY FROST Ts] [CHERRY ORANGE JUNIPER -]
+      uniform highp sampler2D seasTiles;   // per picture: [its no-fruit picture or -1, G, the no-fruit picture's G, -]
+      uniform ivec4 seasWin; uniform ivec2 seasN; uniform int seasSeed; uniform float seasOn;
+      uniform vec2 seasO[5]; uniform vec3 seasC[5]; uniform int seasBloom[3]; uniform int seasBloomTop;
+      ${VARY}
+      uint seasH(int x, int y, int z, int salt) {   // H10 (the weather's hash) of block (x, y, z)
+        uint h = uint(x + 65537 * y) * 374761393u + uint(z) * 668265263u + (uint(seasSeed) + uint(salt)) * 1442695041u;
+        h = (h ^ (h >> 13u)) * 1274126177u;
+        h ^= h >> 16u;
+        return h >> 22u;
+      }
+      int seasDiv(int a) { return a >= 0 ? a / ${C} : -((${C - 1} - a) / ${C}); }
+      ivec4 seasCell(int cx, int cz, int k) {
+        cx = clamp(cx, 0, seasN.x - 1); cz = clamp(cz, 0, seasN.y - 1);
+        return ivec4(texelFetch(seasCells, ivec2(clamp(cx - seasWin.x, 0, seasWin.z - 1) * 3 + k, clamp(cz - seasWin.y, 0, seasWin.w - 1)), 0));
+      }
+      ivec4 seasBlend(int x, int z, int k, ivec4 add) {   // (add: keeps the sums at 0 or more, so / is a floor division)
+        int gx = x - ${C / 2}, gz = z - ${C / 2}, c0 = seasDiv(gx), r0 = seasDiv(gz), fx = gx - ${C} * c0, fz = gz - ${C} * r0;
+        ivec4 A = seasCell(c0, r0, k) + add, B = seasCell(c0 + 1, r0, k) + add, Cc = seasCell(c0, r0 + 1, k) + add, D = seasCell(c0 + 1, r0 + 1, k) + add;
+        return ((A * (${C} - fx) + B * fx) * (${C} - fz) + (Cc * (${C} - fx) + D * fx) * fz) / ${C * C} - add;
+      }
+      vec2 seasOrigin(int t) { return vec2(float((t % ${ATLAS_COLS}) * ${PW} + 1) / ${W}, float((${ATLAS_ROWS - 1} - t / ${ATLAS_COLS}) * ${PW} + 1) / ${H}); }`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vSOff = vec2(0.0); vSBase = vec2(0.0); vSRec = vec4(0.0); vSOver = 0.0;
+      int fl = int(seas.x + 0.5);
+      if (seasOn > 0.5 && fl > 0) {
+        int tc = int(uv.x * ${W}) / ${PW}, tr = int(uv.y * ${H}) / ${PW}, t = (${ATLAS_ROWS - 1} - tr) * ${ATLAS_COLS} + tc;   // (the picture this face shows)
+        vSBase = vec2(float(tc * ${PW} + 1) / ${W}, float(tr * ${PW} + 1) / ${H});
+        int fam = fl & 7, fruit = (fl >> 3) & 3, bl = (fl >> 6) & 3, lit = (fl >> 9) & 3;
+        int by = int(seas.y + 0.5), bx = int(floor(seas.z + 0.5)), bz = int(floor(seas.w + 0.5));
+        bool need0 = (fam > 0 && fam < 4) || lit == 1, need1 = fam == 4 || (fl & 32) != 0 || bl > 0 || lit == 2 || (fl & 256) != 0;
+        ivec4 S0 = need0 ? seasBlend(bx, bz, 0, ivec4(0)) : ivec4(0);                       // COL BARE PALE LITTER
+        ivec4 S1 = need1 ? seasBlend(bx, bz, 1, ivec4(0, 0, 0, 8192)) : ivec4(0);           // STRAW DRY FROST Ts
+        int st = 0;   // 0 green, 1 pale, 2 autumn colour, 3 bare
+        if (fam == 4) st = int(seasH(bx, by, bz, 7212)) < S1.y ? 3 : 0;
+        else if (fam > 0) { int u = int(seasH(bx, by, bz, 7212)); st = u < S0.y ? 3 : u < S0.x ? 2 : u < S0.z ? 1 : 0; }
+        ivec4 own = fruit > 0 ? seasCell(seasDiv(bx), seasDiv(bz), 2) : ivec4(0);
+        vec4 ti = (fam > 0 || fruit > 0 || (fl & 32) != 0) ? texelFetch(seasTiles, ivec2(t % ${ATLAS_COLS}, t / ${ATLAS_COLS}), 0) : vec4(-1.0, 1.0, 1.0, 0.0);
+        float g = ti.y;
+        if (st == 3) vSOff = seasO[0] - vSBase;   // bare twigs
+        else {
+          bool noFruit = fruit == 1 ? own.x != 2 : fruit == 2 ? own.y == 0 : fruit == 3 ? own.z == 0 : false;
+          if (noFruit && ti.x >= 0.0) { vSOff = seasOrigin(int(ti.x + 0.5)) - vSBase; g = ti.z; }
+          if (st == 2) vSRec = vec4(seasC[fam - 1] * 255.0 / g, 1.0); else if (st == 1) vSRec = vec4(seasC[3] * 255.0 / g, 1.0);
+        }
+        if ((fl & 32) != 0) vSRec = vec4(seasC[4] * 255.0 / g, 2.0 + float(S1.x) / 1024.0);   // straw
+        if (bl > 0) {   // a flower: out of bloom, its green leaves
+          int v = S1.w + (int(seasH(bx, by, bz, 7213)) + 512) / 32 - 32;
+          if (v < seasBloom[bl - 1] || v > seasBloomTop) vSOff = seasO[1] - vSBase;
+        }
+        if (fruit == 1 && own.x == 1) vSOver = 1.0;   // cherry blossom
+        if (lit > 0 && (lit == 1 ? S0.w : S1.y) > int(seasH(bx, by, bz, 7211))) vSOver = 2.0;   // leaf litter
+        if ((fl & 256) != 0 && S1.z > int(seasH(bx, by, bz, 7210))) vSOver += 4.0;   // frost
+      }`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      uniform vec2 seasO[5];
+      ${VARY}`)
+    .replace('#include <map_fragment>', `
+      bool sGreen = false, sSkip = false; vec3 sStraw = vec3(0.0);
+      #ifdef USE_MAP
+        vec4 texelColor = texture2D(map, vUv + vSOff);
+        texelColor = mapTexelToLinear(texelColor);
+        if (vSRec.a > 0.5 || vSOver > 0.5) {
+          sGreen = texelColor.g > texelColor.r && texelColor.g > texelColor.b;
+          if (vSRec.a > 0.5 && sGreen) {   // the recolour: the colour by the pixel's own r + g + b against its picture's mean green's
+            vec3 c = min(vec3(1.0), vSRec.rgb * (texelColor.r + texelColor.g + texelColor.b));
+            if (vSRec.a < 1.5) { texelColor.rgb = c; sSkip = true; } else sStraw = c;
+          }
+          vec2 sLoc = vUv - vSBase;   // (the same spot of an overlay's picture)
+          float o = mod(vSOver, 4.0);
+          if (o > 0.5) {   // blossom (fills the holes) or litter (only on the face)
+            vec4 ov = texture2D(map, (o < 1.5 ? seasO[2] : seasO[3]) + sLoc);
+            if (ov.a >= 0.5 && (o < 1.5 || texelColor.a >= 0.5)) { texelColor = vec4(ov.rgb, 1.0); sSkip = true; sGreen = false; }
+          }
+          if (vSOver > 3.5) {   // frost (only on the face)
+            vec4 ov = texture2D(map, seasO[4] + sLoc);
+            if (ov.a >= 0.5 && texelColor.a >= 0.5) { texelColor.rgb = ov.rgb; sSkip = true; sGreen = false; }
+          }
+        }
+        diffuseColor *= texelColor;
+      #endif`)
+    .replace('if (diffuseColor.g > diffuseColor.r && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= 1.0 + vTintOff;',
+      `if (!sSkip && diffuseColor.g > diffuseColor.r && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= 1.0 + vTintOff;
+      if (vSRec.a > 1.5 && sGreen) diffuseColor.rgb = mix(diffuseColor.rgb, sStraw * vColor, vSRec.a - 2.0);   // straw: from the tinted green`);
+}
+material.onBeforeCompile = shader => { blockShader(shader); seasonShader(shader); };
 // the same haze for things that aren't blocks (mobs, other players, items on the ground), so they fade into
 // the distance just like the land around them
 const HAZE_FRAGMENT = `
@@ -8788,6 +9030,111 @@ function boltsAt(M, at = weatherAt) {   // (at: the weather to read; the looks p
   }
   return out;
 }
+// ===================== The seasons' looks (Beta 0.1.6.4) =====================
+// Autumn colours, bare twigs, straw-coloured grass, flowers in and out of bloom, cherry blossom, fruit in season, frost and leaf
+// litter: drawing only, a pure function of the seed, the clock and the place (seasons' looks rules draft 3, the same in the
+// desktop version), so nothing is saved or sent. data/numbers.json SEASONLOOK; data/blocks.json "season" (red, gold, brown: the
+// leaves that drop in autumn; dry: the ones that drop in the dry season), "straw", "bloom" and "litter". Warmth is degrees x 16,
+// shares 0-1024. Every world type, every Weather setting.
+const SEASONLOOK = NUMBERS.SEASONLOOK;
+const sclamp = v => Math.max(0, Math.min(1024, v));
+const pmod = (a, n) => ((a % n) + n) % n;
+const sAtP = P => { const d = fdiv(P, 40), m = P - 40 * d; return fdiv(S24[d] * (40 - m) + S24[(d + 1) % 24] * m, 40); };   // s at minute P of a place's year
+let seasonC8 = null;   // each cell's cherry minute C8 (-1: never), worked out once
+function cherryC8(o, T0, SW) {
+  const L = SEASONLOOK, cells = weatherCells();
+  if (!seasonC8 || seasonC8.cells !== cells) { seasonC8 = new Int16Array(cells.length / 6).fill(-2); seasonC8.cells = cells; }
+  const k = o / 6;
+  if (seasonC8[k] === -2) {
+    let c8 = -1;
+    if (T0 - Math.abs(SW) < L.cherryAt && T0 + Math.abs(SW) >= L.cherryAt)
+      for (let n = 0; n < 480; n++) { const P = (840 + n) % 960; if (T0 + fdiv(SW * sAtP(P), 1024) >= L.cherryAt) { c8 = P; break; } }
+    seasonC8[k] = c8;
+  }
+  return seasonC8[k];
+}
+// the looks of weather cell (cx, cz) in game minute M (seasons' looks rules section 2): what the SEASONLOOK test lines print
+function seasonCell(cx, cz, M) {
+  const cells = weatherCells(), L = SEASONLOOK;
+  if (!cells) return null;
+  const C = WEATHER.cell, nx = weatherCols(), nz = weatherRows();
+  cx = Math.max(0, Math.min(nx - 1, cx)); cz = Math.max(0, Math.min(nz - 1, cz));
+  const o = (cz * nx + cx) * 6, T0 = cells[o], SW = cells[o + 1], SE = cells[o + 3];
+  const bz = C * cz + C / 2, south = EARTH && bz >= WZ / 2, Day = fdiv(M, 40), m = M - 40 * Day;
+  const s = s1024For(60 * M, bz, EARTH, WZ), D = dayLightFor(Day, bz, EARTH, WZ), i = partOfDay(sunFrac(60 * m, D));
+  const P = pmod(M + (south ? 480 : 0), 960), d = fdiv(P, 40), falling = d >= 9 && d <= 20;
+  const Ts = T0 + fdiv(SW * s, 1024), Tn = Ts + WEATHER.daySwing[i], Tmax = T0 + Math.abs(SW), Tmin = T0 - Math.abs(SW);
+  const DRY = sclamp(fdiv((-fdiv(SE * s, 1024) - L.dryAt) * 1024, L.dryRamp));
+  let COL, BARE, PALE, LITTER;
+  if (Tmax < L.backAt) COL = BARE = PALE = LITTER = 1024;   // too cold to leaf
+  else {
+    const hot = Math.min(L.colourAt, Tmax - L.margin);
+    const b = T => sclamp(fdiv((L.bareAt - T) * 1024, L.bareRamp)), aH = T => Math.max(sclamp(fdiv((hot - T) * 1024, L.colourRamp)), b(T));
+    if (falling) { COL = PALE = aH(Ts); BARE = LITTER = b(Ts); }
+    else {   // back as it warms: from where midwinter left them, pale green first, bare twigs last
+      const base = Math.max(Tmin, Math.min(L.backAt, Tmax - L.margin - 2 * L.backRamp));
+      const ramp = Math.max(1, Math.min(L.backRamp, fdiv(Tmax - L.margin - base, 2)));
+      const r = sclamp(fdiv((Ts - base) * 1024, ramp)), r2 = sclamp(fdiv((Ts - base - ramp) * 1024, ramp)), a0 = aH(Tmin), b0 = b(Tmin);
+      COL = fdiv(a0 * (1024 - r), 1024); PALE = fdiv(a0 * (1024 - r2), 1024); BARE = Math.min(b0, COL); LITTER = fdiv(b0 * (1024 - r2), 1024);
+    }
+  }
+  const STRAW = Math.max(sclamp(fdiv((L.strawAt - Ts) * 1024, L.strawRamp)), DRY);
+  const FROST = sclamp(fdiv((L.frostAt - Tn) * 1024, L.frostRamp));
+  const c8 = cherryC8(o, T0, SW);
+  const CHERRY = c8 < 0 ? 0 : pmod(c8 - P, 960) >= 1 && pmod(c8 - P, 960) <= L.blossomMin ? 1 : pmod(P - c8, 960) < L.cherryMin ? 2 : 0;
+  const ORANGE = d >= L.orangeDays[0] && d <= L.orangeDays[1] ? 1 : 0, JUNIPER = d >= L.juniperDays[0] && d <= L.juniperDays[1] ? 1 : 0;
+  return { M, d, falling, Ts, Tn, COL, BARE, PALE, LITTER, STRAW, DRY, FROST, CHERRY, ORANGE, JUNIPER };
+}
+// a block's blended value of any of the cell's numbers (rules section 3): from the 4 nearest cell middles, as the cloud field
+function seasonBlend(x, z, M, key, cellAt = seasonCell) {
+  const C = WEATHER.cell, gx = x - C / 2, gz = z - C / 2, c0 = fdiv(gx, C), r0 = fdiv(gz, C), fx = gx - C * c0, fz = gz - C * r0;
+  const A = cellAt(c0, r0, M)[key], B = cellAt(c0 + 1, r0, M)[key], Cc = cellAt(c0, r0 + 1, M)[key], D = cellAt(c0 + 1, r0 + 1, M)[key];
+  return fdiv((A * (C - fx) + B * fx) * (C - fz) + (Cc * (C - fx) + D * fx) * fz, C * C);
+}
+const seasonHash = (x, y, z, salt) => H10(x + 65537 * y, z, salt);
+// (tests: the same lines as the desktop version's --seasonlooktest, for the world that's open)
+window.__seasonLines = name => {
+  const out = [], fnv = (h, v) => Math.imul(h ^ v, 16777619) >>> 0, hex = h => h.toString(16).padStart(8, '0'), L = SEASONLOOK;
+  const nx = weatherCols(), nz = weatherRows(), C = WEATHER.cell;
+  const look = (tag, x, z, c) => {
+    const M = Math.floor(c / 60), e = seasonCell(fdiv(x, C), fdiv(z, C), M);
+    out.push(`${tag} ${name} x=${x} z=${z} c=${c.toFixed(1)} M=${M} d=${e.d} half=${e.falling ? 'F' : 'R'} Ts=${e.Ts} Tn=${e.Tn} COL=${e.COL} BARE=${e.BARE} PALE=${e.PALE} LITTER=${e.LITTER} STRAW=${e.STRAW} DRY=${e.DRY} FROST=${e.FROST} CHERRY=${e.CHERRY} ORANGE=${e.ORANGE} JUNIPER=${e.JUNIPER}`);
+  };
+  for (let j = 0; j < 12; j++) { const x = (397 * j + 64) % WX, z = (263 * j + 96) % WZ; for (const c of [0, 240, 1499.5, 2399.9, 8200, 22200, 52200, 72123, 129634]) look('SEASONLOOK', x, z, c); }
+  for (let d = 0; d < 24; d++) for (const c of [2400 * d + 180, 2400 * d + 1200]) look('SEASONYEAR', fdiv(WX, 2), fdiv(WZ, 2), c);
+  let h = 2166136261;
+  for (let k = 0; k < 24; k++) for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
+    const e = seasonCell(fdiv(i * nx, 16), fdiv(j * nz, 16), Math.floor((2460 * k + 37.5) / 60));
+    for (const v of [e.Ts, e.Tn, e.COL, e.BARE, e.PALE, e.LITTER, e.STRAW, e.DRY, e.FROST, e.CHERRY, e.ORANGE, e.JUNIPER]) h = fnv(h, v);
+  }
+  out.push(`SEASONHASH ${name} ${hex(h)}`);
+  // DRAWHASH / DRAWCOL: what 64 x 64 columns round 3 spots would show at y 100 at 4 clocks, from the blended values and the hashes
+  const spots = [[fdiv(WX, 2), fdiv(WZ, 2)], [fdiv(WX, 4), fdiv(WZ, 4)], [fdiv(3 * WX, 4), fdiv(3 * WZ, 4)]], clocks = [36780, 50430, 5580, 22140];
+  const cache = new Map(), at = (cx, cz, M) => {
+    cx = Math.max(0, Math.min(nx - 1, cx)); cz = Math.max(0, Math.min(nz - 1, cz));
+    const k = (M * nz + cz) * nx + cx; let e = cache.get(k); if (!e) cache.set(k, e = seasonCell(cx, cz, M)); return e;
+  };
+  const col = (x, z, M) => {
+    const v = {}; for (const key of ['Ts', 'COL', 'BARE', 'PALE', 'LITTER', 'FROST']) v[key] = seasonBlend(x, z, M, key, at);
+    const u = seasonHash(x, 100, z, 7212), hf = seasonHash(x, 100, z, 7210), hl = seasonHash(x, 100, z, 7211), o = fdiv(seasonHash(x, 100, z, 7213) - 512, 32);
+    const leaf = u < v.BARE ? 3 : u < v.COL ? 2 : u < v.PALE ? 1 : 0, frost = v.FROST > hf ? 1 : 0, litter = v.LITTER > hl ? 1 : 0;
+    const bloom = 128 <= v.Ts + o && v.Ts + o <= L.bloomTop ? 1 : 0, gentian = 80 <= v.Ts + o && v.Ts + o <= L.bloomTop ? 1 : 0;
+    return { v, u, hf, hl, o, leaf, frost, litter, bloom, gentian };
+  };
+  spots.forEach(([sx, sz], n) => { for (const c of clocks) {
+    const M = Math.floor(c / 60), cnt = [0, 0, 0, 0]; let fr = 0, li = 0, bl = 0, ge = 0; h = 2166136261;
+    for (let z = sz - 32; z < sz + 32; z++) for (let x = sx - 32; x < sx + 32; x++) {
+      const q = col(x, z, M); h = fnv(h, q.leaf + 4 * q.frost + 8 * q.litter + 16 * q.bloom + 32 * q.gentian);
+      cnt[q.leaf]++; fr += q.frost; li += q.litter; bl += q.bloom; ge += q.gentian;
+    }
+    out.push(`DRAWHASH ${name} spot=${n} c=${c} ${hex(h)} leaf=${cnt.join(',')} frost=${fr} litter=${li} bloom=${bl} gentian=${ge}`);
+  } });
+  for (const c of clocks) for (let k = -4; k <= 4; k++) {
+    const x = spots[0][0] + 7 * k, z = spots[0][1] + 5 * k, q = col(x, z, Math.floor(c / 60));
+    out.push(`DRAWCOL ${name} x=${x} z=${z} c=${c} Tsb=${q.v.Ts} COLb=${q.v.COL} BAREb=${q.v.BARE} PALEb=${q.v.PALE} LITTERb=${q.v.LITTER} FROSTb=${q.v.FROST} u=${q.u} hf=${q.hf} hl=${q.hl} o=${q.o} leaf=${q.leaf} frost=${q.frost} litter=${q.litter} bloom=${q.bloom} gentian=${q.gentian}`);
+  }
+  return out;
+};
 // ===================== Earthlike's clouds (Beta 0.1.6.3) =====================
 // Blocky 3D clouds at real heights, shaped by the land and the weather (the user's W7), in Earthlike worlds only: every other world
 // type keeps today's flat clouds. A pure function of the seed, the clock and the place (clouds rules, the same in the desktop
@@ -9928,7 +10275,7 @@ const waterMat = new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, tra
 const RIVER_OFF = { value: Array.from({ length: 26 }, () => new THREE.Vector2()) };
 const RIVER_PIC = { value: new THREE.Vector2(TILE / (PW * ATLAS_COLS), TILE / (PW * ATLAS_ROWS)) };
 waterMat.onBeforeCompile = shader => {
-  material.onBeforeCompile(shader);
+  blockShader(shader);
   shader.uniforms.riverOff = RIVER_OFF;
   shader.uniforms.riverPic = RIVER_PIC;
   shader.vertexShader = shader.vertexShader
@@ -10392,6 +10739,7 @@ function buildChunk(cx, cy, cz) {
   const y0 = cy * CS, top = Math.min(y0 + CS, chunkTopAt(cx, cz));   // (nothing above the column's highest block)
   const anyLight = lightMap.size > 0;
   const skyCache = new Map();
+  const se = []; seasSink = se;   // (Beta 0.1.6.4: the seasons' looks, see seasonMark)
   for (let y = y0; y < top; y++) for (let z = cz * CS; z < cz * CS + CS; z++) for (let x = cx * CS; x < cx * CS + CS; x++) {
     let id = world.at(x, y, z);
     if (!id) continue;
@@ -10399,7 +10747,7 @@ function buildChunk(cx, cy, cz) {
     if (b.snowed) {   // snowlogged: what it holds, then its layer of snow is drawn below like any snow
       const inner = b.inner;
       if (b.shape === 'torch') addTorch(x, y, z, id, pos, uv, col, lt, sk, ind, anyLight, skyCache);
-      else if (b.shape === 'plant') addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache);
+      else if (b.shape === 'plant') { const v0 = pos.length / 3; addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); seasonMark(v0, pos.length / 3, seasonBlockFlags(id), x, y, z); }
       else if (b.shape === 'flat') addFlat(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache, 1 / 8);   // (lying on top of the snow)
       else if (inner === PIECES) {   // pieces: snow on every upward surface in the space (see addSnowOnPieces)
         const a = pieceMap.get(idx(x, y, z));
@@ -10420,7 +10768,7 @@ function buildChunk(cx, cy, cz) {
     }
     if (b.shape === 'fence') { addFence(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight ? LIGHT_CURVE(lightAt(x, y, z)) : 0, skyExposure(x, y, z, skyCache)); continue; }
     if (b.shape === 'flat') { addFlat(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); continue; }
-    if (b.shape === 'plant') { addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); continue; }
+    if (b.shape === 'plant') { const v0 = pos.length / 3; addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); seasonMark(v0, pos.length / 3, seasonBlockFlags(id), x, y, z); continue; }
     if (b.liquid) { addWater(x, y, z, id, wpos, wuv, wcol, wlt, wsk, wind, anyLight, skyCache, wsl); continue; }
     if (id === PIECES) { addPieces(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache, undefined, tint); continue; }
     if (b.shape === 'half') { addPieces(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache, [id, id, 0, 0, id, id, 0, 0], tint); if (id === CUTTER) addSaw(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache); continue; }   // (drawn as its 4 bottom pieces, and the Cutter's saw blade on top)
@@ -10467,13 +10815,16 @@ function buildChunk(cx, cy, cz) {
       // pick the quad diagonal that keeps the shading smooth
       if (ao[0] + ao[3] > ao[1] + ao[2]) ind.push(base, base + 1, base + 3, base, base + 3, base + 2);
       else ind.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+      seasonMark(base, base + 4, seasonCubeFlags(id, x, y, z, f), x, y, z);
     }
   }
+  seasSink = null;
   const k = chunkKey(cx, cy, cz);
   if (tn.length) while (tn.length < pos.length) tn.push(0);
-  const pack = (pos, uv, col, lt, sk, ind, tn, sl) => ind.length ? { pos: new Float32Array(pos), uv: new Float32Array(uv), col: new Float32Array(col), lt: new Float32Array(lt), sk: new Float32Array(sk), ind: new Uint32Array(ind), tn: tn && tn.length ? new Float32Array(tn) : null, sl: sl && sl.some(Boolean) ? new Float32Array(sl) : null } : null;
+  if (se.length) while (se.length < pos.length / 3 * 4) se.push(0);
+  const pack = (pos, uv, col, lt, sk, ind, tn, sl, se) => ind.length ? { pos: new Float32Array(pos), uv: new Float32Array(uv), col: new Float32Array(col), lt: new Float32Array(lt), sk: new Float32Array(sk), ind: new Uint32Array(ind), tn: tn && tn.length ? new Float32Array(tn) : null, sl: sl && sl.some(Boolean) ? new Float32Array(sl) : null, se: se && se.length ? new Int16Array(se) : null } : null;
   setChunkBuilt(k);
-  setChunkParts(k, ind.length || wind.length ? [pack(pos, uv, col, lt, sk, ind, tn), pack(wpos, wuv, wcol, wlt, wsk, wind, null, wsl)] : null);
+  setChunkParts(k, ind.length || wind.length ? [pack(pos, uv, col, lt, sk, ind, tn, null, se), pack(wpos, wuv, wcol, wlt, wsk, wind, null, wsl)] : null);
   groupsDirty.add(groupOf(k));
 }
 // glue a group's chunks into one mesh for the solid blocks and one for the water
@@ -10490,11 +10841,11 @@ function mergeGroup(g) {
     if (!parts.length) continue;
     let nv = 0, ni = 0;
     for (const p of parts) { nv += p.lt.length; ni += p.ind.length; }
-    const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), lt = new Float32Array(nv), sk = new Float32Array(nv), tn = new Float32Array(nv * 3), sl = w ? new Float32Array(nv * 3) : null;
+    const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), lt = new Float32Array(nv), sk = new Float32Array(nv), tn = new Float32Array(nv * 3), sl = w ? new Float32Array(nv * 3) : null, se = w ? null : new Int16Array(nv * 4);
     const ind = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     let v = 0, i = 0;
     for (const p of parts) {
-      pos.set(p.pos, v * 3); uv.set(p.uv, v * 2); col.set(p.col, v * 3); lt.set(p.lt, v); sk.set(p.sk, v); if (p.tn) tn.set(p.tn, v * 3); if (sl && p.sl) sl.set(p.sl, v * 3);
+      pos.set(p.pos, v * 3); uv.set(p.uv, v * 2); col.set(p.col, v * 3); lt.set(p.lt, v); sk.set(p.sk, v); if (p.tn) tn.set(p.tn, v * 3); if (sl && p.sl) sl.set(p.sl, v * 3); if (se && p.se) se.set(p.se, v * 4);
       const pi = p.ind; for (let j = 0; j < pi.length; j++) ind[i + j] = pi[j] + v;
       v += p.lt.length; i += pi.length;
     }
@@ -10506,6 +10857,7 @@ function mergeGroup(g) {
     geo.setAttribute('sky', new THREE.BufferAttribute(sk, 1));
     geo.setAttribute('tintOff', new THREE.BufferAttribute(tn, 3));
     if (sl) geo.setAttribute('slide', new THREE.BufferAttribute(sl, 3));
+    if (se) geo.setAttribute('seas', new THREE.BufferAttribute(se, 4));
     geo.setIndex(new THREE.BufferAttribute(ind, 1));
     geo.computeBoundingSphere(); geo.computeBoundingBox();
     for (const name in geo.attributes) geo.attributes[name].onUpload(releaseArray);
@@ -10546,6 +10898,7 @@ function tintBetween(at, px, pz) {   // (the biome colour at a corner on the hal
 }
 function addPieces(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache, a = pieceMap.get(idx(x, y, z)), tint = null) {
   if (!a) return;
+  const here = world.at(x, y, z), seasHere = seasSink && isPieces(here) ? (here === PIECES_IN_SNOW ? 2 : 1) : 0;   // (not the Cutter: a Pieces block, maybe in snow)
   const depth = 0.75 + 0.25 * Math.min(1, y / 20);
   const ao = [0, 0, 0, 0], F = [0, 0, 0], q1 = [0, 0, 0], q2 = [0, 0, 0], q3 = [0, 0, 0];
   // which spot faces get drawn (not against the same block or a solid one)
@@ -10600,6 +10953,7 @@ function addPieces(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache, a = p
       // pick the quad diagonal that keeps the shading smooth
       if (ao[0] + ao[3] > ao[1] + ao[2]) ind.push(base, base + 1, base + 3, base, base + 3, base + 2);
       else ind.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+      if (seasHere) seasonMark(base, base + 4, seasonPieceFlags(id, f, F, seasHere === 2), x, y, z);
     });
   }
 }
@@ -10816,6 +11170,12 @@ function setBlock(x, y, z, id) {
   if (id) raiseChunkTop(x, z, y);
   const dirty = new Set();
   markDirty(x, y, z, dirty);
+  // (Beta 0.1.6.4) leaf litter: a change up to litterReach above a top that takes litter can change it (see seasonLitter)
+  if (old !== id) for (let k = 1; k <= SEASONLOOK.litterReach && y - k >= 0; k++) {
+    const b = world.at(x, y - k, z);
+    if (b && BLOCKS[b].litter) dirty.add(chunkKey(Math.floor(x / CS), Math.floor((y - k) / CS), Math.floor(z / CS)));
+    if (b && !BLOCKS[b].transparent) break;
+  }
   if (blockBatch) {   // (many blocks changing at once: their chunks are built once, afterwards; see changeMany)
     for (const k of dirty) blockBatch.dirty.add(k);
     if (isTorch(id) || isTorch(old) || nearTorch(x, y, z)) blockBatch.relight = true;
@@ -16898,7 +17258,7 @@ function setInventory(open, panel = invEl) {
 for (const el of [invEl, benchEl, furnaceEl]) el.addEventListener('mousedown', e => { if (e.target === el && SURVIVAL && held) dropHeld(); });
 
 drawHotbarIcons(); drawInventoryIcons();
-loadCustomTextures(() => { rebuildGpuAtlas(); tex.needsUpdate = true; if (drawIcon.cache) drawIcon.cache.clear(); drawHotbarIcons(); drawInventoryIcons(); });
+loadCustomTextures(() => { rebuildGpuAtlas(); seasonTiles(); tex.needsUpdate = true; if (drawIcon.cache) drawIcon.cache.clear(); drawHotbarIcons(); drawInventoryIcons(); });
 function selectSlot(i) {
   selected = i; handShown = HOTBAR[i];
   if (!clicking) act = i;
@@ -18597,7 +18957,7 @@ function frame(now) {
   if (worldLoaded && (locked || invOpen)) unsaved = true;      // playing = something may have changed since the last save
   if (worldLoaded && settings.autosave && performance.now() - lastSave > 30000) saveWorld();   // auto save every 30 seconds
   if (worldLoaded && (locked || invOpen || Net.hosting)) { tickDrying(dt); tickFurnaces(dt); tickTorches(dt); tickFarm(dt); }   // (not while paused)
-  if (worldLoaded) { tickEverSparks(dt); spinSaw(dt); tickDoorSwings(dt); slideRivers(dt); }
+  if (worldLoaded) { tickEverSparks(dt); spinSaw(dt); tickDoorSwings(dt); slideRivers(dt); seasonTick(); }
   pumpRebuildSoon();
   if (EARTH) Earth.tick(dt);   // (Earthlike: the land round the players)
 
@@ -18793,7 +19153,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   }
   HOTBAR[act] = keep;
   table('numbers', { STACK_MAX, SMELT_TIME, BURN_TIMES, FARM, CROPS: CROP, SAPLING, DURABILITY, ARMOR_DURABILITY, ARMOR_SHARE, PICK_TIER, STRATA_PICKAXE, PICK_STAGES,
-    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS });
+    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS, SEASONLOOK });
   // smelting: the fuel and the smelts by key, in the Kiln's and Foundry's order (the deep layers' smelts, tall: true, are
   // in SMELTS only while tall worlds are on, so they're also checked on their own against the strata)
   const S = D.smelting, key = id => blockKey(id) || `(no block ${id})`, sd = [];
@@ -18929,7 +19289,8 @@ if (/[?&]datacheck\b/.test(location.search)) {
   const BLOCK_FIELDS = ['id', 'name', 'pictures', 'icon', 'transparent', 'noCollide', 'liquid', 'shape', 'box', 'drop', 'places', 'handDrop', 'item', 'food',
     'tool', 'material', 'damage', 'pick', 'layer', 'level', 'front', 'facing', 'lit', 'wall', 'wi', 'count', 'burn', 'axis', 'layers', 'soil', 'wet', 'fert',
     'stage', 'dye', 'armor', 'pack', 'belt', 'tools', 'piece', 'form', 'of', 'snowed', 'inner', 'needs', 'shovel', 'leaves', 'sound', 'inventory', 'look', 'log', 'fruit', 'hinge', 'open', 'half', 'grows', 'sand', 'sapling',
-    'crop', 'top', 'plants', 'returns', 'bag', 'full', 'earthlike', 'falls', 'tint', 'water', 'flow', 'pace', 'in', 'stack', 'live', 'frames'];
+    'crop', 'top', 'plants', 'returns', 'bag', 'full', 'earthlike', 'falls', 'tint', 'water', 'flow', 'pace', 'in', 'stack', 'live', 'frames',
+    'season', 'straw', 'bloom', 'litter'];
   const blockAsData = id => {
     const b = BLOCKS[id]; if (!b) return undefined;
     return Object.fromEntries(Object.entries(b).map(([f, v]) => f === 't' ? ['pictures', v.map(t => TILE_NAMES[t])] : f === 'icon' || f === 'full' ? [f, TILE_NAMES[v]] : f === 'frames' ? [f, v.map(t => TILE_NAMES[t])]
@@ -18985,6 +19346,12 @@ if (/[?&]datacheck\b/.test(location.search)) {
         if (r.in !== undefined && (table !== 'EARTH_ROCKS' || typeof r.in !== 'string' || !/^[a-z0-9_]+$/.test(r.in))) bd.push(`${at}: in (the rock an ore is in, a key word: a-z, 0-9 and _) is only for EARTH_ROCKS`);
         if (r.top !== undefined && (r.top !== true || !['CROPS', 'EARTH_PLANTS'].includes(table) || table === 'EARTH_PLANTS' && r.shape !== 'plant')) bd.push(`${at}: top is true, on a crop or an EARTH_PLANTS plant`);
         if (r.water !== undefined && (r.water !== true || table !== 'EARTH_PLANTS' || r.shape !== 'plant')) bd.push(`${at}: water is true, on an EARTH_PLANTS plant`);
+        // (Beta 0.1.6.4) the seasons' looks: season (red, gold or brown: leaves that drop theirs; dry: bare in the dry season) only on
+        // leaves; straw and litter are true; bloom (the warmth a flower blooms from) a whole number
+        if (r.season !== undefined && (!['red', 'gold', 'brown', 'dry'].includes(r.season) || !(BLOCKS[r.id] && BLOCKS[r.id].leaves))) bd.push(`${at}: season is red, gold, brown or dry, on leaves`);
+        if (r.straw !== undefined && r.straw !== true) bd.push(`${at}: straw is true`);
+        if (r.litter !== undefined && r.litter !== true) bd.push(`${at}: litter is true`);
+        if (r.bloom !== undefined && !Number.isInteger(r.bloom)) bd.push(`${at}: bloom is a whole number`);
         if (r.shape === 'fence' && !['FENCES', 'EARTH_FENCES'].includes(table)) bd.push(`${at}: a fence is in FENCES or EARTH_FENCES`);
         for (const f of ['falls', 'tint']) if (r[f] !== undefined && r[f] !== true) bd.push(`${at}: ${f} is true or left out`);
         if (r.stack !== undefined && !(Number.isInteger(r.stack) && r.stack >= 1 && r.stack < STACK_MAX)) bd.push(`${at}: stack is a whole number from 1 to ${STACK_MAX - 1}`);

@@ -45,6 +45,7 @@ public sealed class NumbersData
 	public WeatherNumbers WEATHER;
 	public SkyEventNumbers SKYEVENTS;   // (Beta 0.1.6.3)
 	public CloudNumbers CLOUDS;          // (Beta 0.1.6.3) Earthlike's clouds
+	public SeasonLookNumbers SEASONLOOK; // (Beta 0.1.6.4) the seasons' looks
 }
 // the day and the calendar (Beta 0.1.6.1): see data/numbers.json's _notes
 public sealed class ClockNumbers
@@ -82,6 +83,12 @@ public sealed class CloudCap { public int humid, min, near, clearNear, below, ab
 public sealed class CloudFog { public int below, above, cover; }
 public sealed class CloudPuff { public int crown, under; public int[] floor, size, bump; public CloudPuffStorm storm; }
 public sealed class CloudPuffStorm { public int lattice, peak, deck, edge; public int[] ramp, bump; }   // (Beta 0.1.6.3, cloud draft 3b)   // (Beta 0.1.6.3, cloud draft 3)
+// (Beta 0.1.6.4) the seasons' looks (see SeasonLook.cs and numbers.json's note); colours: [r, g, b] by red, gold, brown, pale, straw
+public sealed class SeasonLookNumbers
+{
+	public int colourAt, colourRamp, bareAt, bareRamp, backAt, backRamp, margin, litterReach, dryAt, dryRamp, strawAt, strawRamp, bloomTop, frostAt, frostRamp, cherryAt, blossomMin, cherryMin;
+	public int[] orangeDays, juniperDays; public Dictionary<string, int[]> colours;
+}
 public sealed class WeatherSlow { public double sandstorm, blizzard; }
 public sealed class WeatherView { public int[] fog, sand; public int blizzard; }
 // (Beta 0.1.6.2) mobs.json WEATHER: sheltering (R on the 0-1024 scale; who: most / storms / worst)
@@ -236,6 +243,9 @@ public sealed class BlockRow
 	public int stack;                  // how many fit in a slot, when it isn't STACK_MAX (0: STACK_MAX)
 	public string live; public string[] frames;   // its picture follows the sky ("clock": by the part of the day, "season": by the season): these pictures
 	public bool soil, wet, fert;       // tilled soils (desktop: Blocks.Tilled + wet + 2 * fert; the check compares)
+	public string season;              // (Beta 0.1.6.4) leaves that change with the seasons: red, gold, brown or dry
+	public bool straw, litter;         // (Beta 0.1.6.4) grass that turns to straw; a top fallen leaves lie on
+	public int bloom;                  // (Beta 0.1.6.4) a flower's bloom start (seasonal warmth, 1/16 degree; 0: not a flower)
 	public string needs, sound;        // needs: the tool it can't be broken without ("axe", "pickaxe"); sound: its dig, step and place sound (left out: "stone")
 	public bool? shovel, leaves, inventory;   // (true, or left out) a shovel's block; leaves; you can have it in your inventory
 	public int look;                   // another look of the block it drops (Red Bricks' 13-15: 1-3)

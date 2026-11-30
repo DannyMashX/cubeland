@@ -589,6 +589,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		waterMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://src/water.gdshader"), RenderPriority = 1 };
 		blockMat.SetShaderParameter("atlas", Atlas.Texture);
 		waterMat.SetShaderParameter("atlas", Atlas.Texture);
+		SeasonDrawSetUp();   // (Beta 0.1.6.4: the seasons' looks)
 
 		env = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color(0x8ec9ffff) };
 		AddChild(new WorldEnvironment { Environment = env });
@@ -955,6 +956,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		// (Beta 0.1.6.3) the clouds over the world's middle and the nearest moons, at the minute's start
 		if (world.Weather is { } cw && world.Lazy && world.Plan != null) mixClouds ??= new CloudField(cw, world.Plan);
 		GD.Print(CloudField.NowLine(mixClouds, World.WX, World.WZ, sky.Clock, sky.Seed));
+		if (world.Weather is { } snw) SeasonNowLines(snw);   // (Beta 0.1.6.4: the seasons' looks at the middle)
 		var sw = System.Diagnostics.Stopwatch.StartNew(); uint h = 2166136261;
 		if (world.Lazy)
 		{
@@ -979,6 +981,8 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		if (args.Contains("--casingscene") && !casingSceneBuilt && !menuOpen) BuildCasingScene();
 		if (args.Contains("--aoscene") && !aoSceneBuilt && !menuOpen) BuildAoScene();
 		if (args.Contains("--icescene") && !iceSceneBuilt && !menuOpen) BuildIceScene();
+		if (args.Contains("--seasonscene") && !seasonSceneBuilt && !menuOpen) BuildSeasonScene();   // (Beta 0.1.6.4)
+		if (args.Contains("--drawcheck") && !drawChecked && !menuOpen) { drawChecked = true; DrawCheck(); }   // (Beta 0.1.6.4)
 		if (args.Contains("--doorscene") && !doorSceneBuilt && !menuOpen) BuildDoorScene();
 		if (args.Contains("--selftest") && !sceneBuilt) { sceneBuilt = true; SelfTest(); }
 		if (args.Contains("--die") && !diedTest && inv.Survival) { diedTest = true; gloomDeath = true; HurtPlayer(99); if (!dead) { gloomDeath = true; Die(); } }

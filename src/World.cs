@@ -458,6 +458,15 @@ public partial class World
 		if (id != 0) ChunkTop[ck] = Math.Max(ChunkTop[ck], y + 1);
 		var dirty = new HashSet<int>();
 		MarkDirty(x, y, z, dirty);
+		// (Beta 0.1.6.4) fallen leaves lie on tops up to litterReach under leaves: those tops' chunks are drawn again too, down to
+		// the first block you can't see through (the same as the web version)
+		for (int k = 1, reach = Nums.N.SEASONLOOK.litterReach; k <= reach && y - k >= 0; k++)
+		{
+			int b = Blocks.Get(x, y - k, z);
+			if (b == 0) continue;
+			if (Cubeland.Blocks.B[b].LitterTop) dirty.Add(ChunkKey(x / CS, (y - k) / CS, z / CS));
+			if (!Cubeland.Blocks.B[b].Transparent) break;
+		}
 		if (Cubeland.Blocks.IsTorch(id) || Cubeland.Blocks.IsTorch(old) || NearTorch(x, y, z)) Relight(dirty);
 		ChunksChanged?.Invoke(dirty);
 		WakeWater(x, y, z);

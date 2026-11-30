@@ -22,7 +22,7 @@ public partial class Main
 			world.Weather = new Weather(world.Gen.Seed, world.Gen.Kind, World.WX, World.WZ, world.Plan, world.Gen);
 			world.ClockNow = () => sky.Clock;
 		}
-		var w = world.Weather; if (w == null) return;
+		var w = world.Weather; if (w == null) { SeasonLooksTick(); return; }
 		if (!weatherArgDone)
 		{   // (test: --weather=KIND[,R] forces the weather everywhere: clear, cloudy, rain, snow, thunder, blizzard, fog, sandstorm)
 			weatherArgDone = true;
@@ -34,6 +34,7 @@ public partial class Main
 		player.StormSlow = StormSlow(Here) * (1 - indoors);
 		player.Wind = WindAt(p.X, p.Z);
 		WeatherLooks(dt);
+		SeasonLooksTick();   // (Beta 0.1.6.4)
 	}
 	// (test) force the weather everywhere ("" or "off": the real weather again)
 	public void ForceWeather(string spec)

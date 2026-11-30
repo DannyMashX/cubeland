@@ -115,6 +115,7 @@ public static class Atlas
 	public static void Build()
 	{
 		System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Blocks).TypeHandle);   // (every block has asked for its pictures)
+		SeasonTiles();   // (Beta 0.1.6.4: after every block's, so no picture before them moves)
 		// the picture files, by name (the sheets' pictures first: a loose file with the same name takes their place)
 		var files = CutSheets();
 		var loose = new HashSet<string>();
@@ -160,8 +161,39 @@ public static class Atlas
 			gpu.SetPixel(c.X + x, c.Y + y, Image.GetPixel(sx, sy));
 		} }
 		Texture = ImageTexture.CreateFromImage(gpu);
+		GreenTexture = MakeGreen();   // (Beta 0.1.6.4)
 	}
 	static Image gpu;
+	public static int GpuRows => Rows;   // (the GPU atlas's rows of pictures)
+	// (Beta 0.1.6.4) the seasons' looks' pictures: bare twigs, cherry blossom, frost, leaf litter, a flower's green leaves out of
+	// bloom; and the leaves with fruit days, with their no-fruit pictures (kind: 1 cherry, 2 orange, 3 juniper)
+	public static int BareTile = -1, BlossomTile = -1, FrostTile = -1, LitterTile = -1, FlowerLeavesTile = -1;
+	static readonly Dictionary<int, (int kind, int noFruit)> fruitOf = new();
+	public static (int kind, int noFruit) FruitOf(int tile) => fruitOf.TryGetValue(tile, out var f) ? f : (0, -1);
+	static void SeasonTiles()
+	{
+		BareTile = Tile("leaves_bare_twigs"); BlossomTile = Tile("cherry_blossom_overlay"); FrostTile = Tile("frost"); LitterTile = Tile("leaf_litter"); FlowerLeavesTile = Tile("flower_green_leaves");
+		int k = 1;
+		foreach (var n in new[] { "cherry_leaves", "orange_leaves", "juniper_leaves" }) { if (slotOf.TryGetValue(n, out int t)) fruitOf[t] = (k, Tile(n + "_no_fruit")); k++; }
+	}
+	// each picture's mean r + g + b (0-765) of its opaque green pixels (g over r and b), 64 to a row: the recolour keeps each pixel's
+	// own light and dark against it (0: no green pixels)
+	public static ImageTexture GreenTexture;
+	static ImageTexture MakeGreen()
+	{
+		var img = Image.CreateEmpty(64, (NT + 63) / 64, false, Image.Format.Rf); var px = Image.GetData(); int w = TILE * NT;
+		for (int t = 0; t < NT; t++)
+		{
+			long sum = 0; int n = 0;
+			for (int y = 0; y < TILE; y++) for (int x = 0; x < TILE; x++)
+			{
+				int i = 4 * (y * w + t * TILE + x), r = px[i], g = px[i + 1], b = px[i + 2];
+				if (px[i + 3] == 255 && g > r && g > b) { sum += r + g + b; n++; }
+			}
+			img.SetPixel(t % 64, t / 64, new Color(n > 0 ? (float)sum / n : 0, 0, 0));
+		}
+		return ImageTexture.CreateFromImage(img);
+	}
 	// (testing: every picture in the atlas by name, with a fingerprint of its pixels, and which cut-shape picture each
 	// face uses; to check that a change to how the pictures are stored leaves every picture exactly as it was)
 	public static void Dump(string path)

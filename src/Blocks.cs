@@ -41,6 +41,7 @@ public class BlockDef
 	public bool Top;
 	public bool Bag; public int Full = -1;   // a bag (see Inventory's bag rules); its picture while it holds anything (its atlas place, -1 none)
 	public int Stack;              // how many fit in a slot, when it isn't StackMax (0: StackMax)
+	public int Season, Bloom; public bool Straw, LitterTop;   // (Beta 0.1.6.4) the seasons' looks: SeasonLook's family (blocks.json season), a flower's bloom start, straw grass, a top litter lies on
 	public string Live; public int[] Frames;   // (Beta 0.1.6.1) its picture follows the sky: "clock" by the part of the day, "season" by the season (Atlas.SetLive); its pictures (atlas places)
 	public int Plants, Returns;    // an item: the crop it plants on tilled soil; what's left in your hand after eating it
 	public int Inner, Snowed;      // snow-logged: the torch or flower it holds, and how many layers of snow are round it

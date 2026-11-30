@@ -20,6 +20,7 @@ public sealed class Weather
 	readonly EarthPlan plan; readonly WorldGen wg;
 	readonly int[] t0, sw, rn, se, hu; readonly byte[] flags;   // (flags: 1 sandy, 2 foggy, 4 read)
 	public int CellsX => ncx; public int CellsZ => ncz; public int CellSize => cell;
+	public bool Earth => earth; public int WorldZ => wz;   // (Beta 0.1.6.4: for the seasons' looks)
 
 	// gen: 4 Earthlike (reads the plan), 3 Biomes (reads the generator's warmth and wetness), 1-2 Plateaus and Rolling hills
 	public Weather(long seed, int gen, int worldX, int worldZ, EarthPlan plan, WorldGen wg)
@@ -33,7 +34,8 @@ public sealed class Weather
 	// ---- whole-number helpers, as the web version's ----
 	public static long FDiv(long a, long b) => a >= 0 ? a / b : -((-a + b - 1) / b);   // floor(a / b), b > 0
 	static int Imul(long a, int b) => unchecked((int)a * b);
-	public uint H32(long x, long z, int s)
+	public uint H32(long x, long z, int s) => H32(seed, x, z, s);
+	public static uint H32(long seed, long x, long z, int s)
 	{   // (the land hash, WorldGen.Hash, as its unsigned 32-bit number)
 		int h = unchecked(Imul(x, 374761393) + Imul(z, 668265263) + Imul(seed + s, 1442695041));
 		h = Imul(h ^ (int)((uint)h >> 13), 1274126177);

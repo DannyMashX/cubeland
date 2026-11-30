@@ -39,6 +39,7 @@ public partial class Main
 		if (args.Contains("--cloudtest")) { CloudField.CloudTest(); any = true; }   // (Beta 0.1.6.3: see Clouds.cs)
 		if (args.Contains("--cloudnowtest")) { CloudField.CloudNowTest(); any = true; }   // (Beta 0.1.6.3: the mixed games' CLOUDNOW line)
 		if (args.Contains("--stormtest")) { CloudField.StormTest(); any = true; }   // (Beta 0.1.6.3: cloud draft 3b's storm tops)
+		if (args.Contains("--seasontest")) { SeasonTest(); any = true; }   // (Beta 0.1.6.4: see Main.SeasonTest.cs)
 		if (args.Contains("--weathertest")) { WeatherTest(); any = true; }   // (Beta 0.1.6.2: see Main.WeatherTest.cs)
 		return any;
 	}

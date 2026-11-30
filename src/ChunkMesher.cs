@@ -7,7 +7,7 @@ namespace Cubeland;
 // Turns one 16x16x16 cube of the world (a chunk) into meshes: one for the solid blocks, one for the water.
 // Each corner carries: its shading (corner shadows and face direction, in COLOR), and its torch light and
 // sky light (in UV2), which the shader mixes with the time of day.
-public class ChunkMesher
+public partial class ChunkMesher
 {
 	// the 6 faces of a cube: direction, brightness, and 4 corners [x, y, z, u, v]
 	public struct Face { public int[] Dir; public float Shade; public int[][] C; }
@@ -47,6 +47,9 @@ public class ChunkMesher
 		// (water, since Beta 0.1.6.0: each corner's slide, x y = where it is in the picture, in blocks, z w = how fast the
 		// picture moves, blocks a second, along its columns and rows; 0, 0 = not sliding. Null in a part with no water)
 		public List<Vector4> Slide;
+		// (Beta 0.1.6.4: each corner's seasonal flags, CUSTOM0 in the block shader, set in Look before a face's corners: see
+		// ChunkMesher.Season.cs. A part with none has no CUSTOM0)
+		public readonly List<Vector4> Looks = new(); public Vector4 Look; public bool HasLook;
 		public void V(float x, float y, float z, Vector2 uv, float shade, float torch, float sky, Vector4 slide)
 		{
 			(Slide ??= new()).Add(slide); V(x, y, z, uv, shade, torch, sky);
@@ -56,6 +59,7 @@ public class ChunkMesher
 		public void V(float x, float y, float z, Vector2 uv, float shade, float torch, float sky, Color tint)
 		{
 			Pos.Add(new Vector3(x, y, z)); Uv.Add(uv); Col.Add(new Color(shade * tint.R, shade * tint.G, shade * tint.B, shade)); Uv2.Add(new Vector2(torch, sky));
+			Looks.Add(Look); if (Look.Z != 0) HasLook = true;
 		}
 		// (the web version's triangles, wound the other way round for Godot)
 		public void Quad(int b) { Ind.Add(b); Ind.Add(b + 2); Ind.Add(b + 1); Ind.Add(b + 2); Ind.Add(b + 3); Ind.Add(b + 1); }
@@ -68,6 +72,7 @@ public class ChunkMesher
 			foreach (var p in ps)
 			{
 				int b = j.Pos.Count; j.Pos.AddRange(p.Pos); j.Uv.AddRange(p.Uv); j.Uv2.AddRange(p.Uv2); j.Col.AddRange(p.Col); foreach (int i in p.Ind) j.Ind.Add(i + b);
+				j.Looks.AddRange(p.Looks); j.HasLook |= p.HasLook;
 				if (slides) { j.Slide ??= new(); if (p.Slide != null) j.Slide.AddRange(p.Slide); else for (int k = 0; k < p.Pos.Count; k++) j.Slide.Add(Vector4.Zero); }
 			}
 			return j;
@@ -83,6 +88,14 @@ public class ChunkMesher
 			arr[(int)Mesh.ArrayType.Color] = Col.ToArray();
 			arr[(int)Mesh.ArrayType.Index] = Ind.ToArray();
 			var m = new ArrayMesh();
+			if (Slide == null && HasLook)
+			{   // (the seasons' flags: CUSTOM0 in the block shader, four floats a corner)
+				var cl = new float[Looks.Count * 4];
+				for (int i = 0; i < Looks.Count; i++) { cl[4 * i] = Looks[i].X; cl[4 * i + 1] = Looks[i].Y; cl[4 * i + 2] = Looks[i].Z; cl[4 * i + 3] = Looks[i].W; }
+				arr[(int)Mesh.ArrayType.Custom0] = cl;
+				m.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr, null, null, (Mesh.ArrayFormat)((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift));
+				return m;
+			}
 			if (Slide == null) { m.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr); return m; }
 			var cu = new float[Slide.Count * 4];   // (CUSTOM0 in the water shader, four floats a corner)
 			for (int i = 0; i < Slide.Count; i++) { cu[4 * i] = Slide[i].X; cu[4 * i + 1] = Slide[i].Y; cu[4 * i + 2] = Slide[i].Z; cu[4 * i + 3] = Slide[i].W; }
@@ -149,6 +162,7 @@ public class ChunkMesher
 					: (b.Axis == 1 ? f.Dir[0] != 0 : f.Dir[2] != 0) ? b.T[1] : b.T[0];
 				bool turn = b.Axis == 1 ? f.Dir[0] == 0 : b.Axis == 2 && f.Dir[0] != 0;
 				int bas = P.Pos.Count;
+				P.Look = FaceLook(x, y, z, id, b, f.Dir, x + f.Dir[0], y + f.Dir[1], z + f.Dir[2], tile, 0);   // (Beta 0.1.6.4: the seasons)
 				int na = f.Dir[0] != 0 ? 0 : f.Dir[1] != 0 ? 1 : 2;
 				int ta = na == 0 ? 1 : 0, tb = na == 2 ? 1 : 2;
 				for (int i = 0; i < 4; i++)
@@ -172,6 +186,7 @@ public class ChunkMesher
 					float cv = f.Dir[1] == 0 ? c[4] * h : c[4];
 					P.V(x + c[0], y + c[1] * h, z + c[2], turn ? Atlas.UV(tile, cv, c[3]) : Atlas.UV(tile, c[3], cv), shade, anyLight ? World.LightCurve(sum / cnt) : 0, skySum / cnt, tinted ? TintAt(x + c[0], z + c[2]) : white);
 				}
+				P.Look = default;
 				// pick the quad diagonal that keeps the shading smooth
 				if (ao[0] + ao[3] > ao[1] + ao[2]) P.QuadFlipped(bas); else P.Quad(bas);
 			}
@@ -354,6 +369,7 @@ public class ChunkMesher
 		float light = anyLight ? World.LightCurve(W.LightAt(x, y, z)) : 0, s = W.SkyExposure(x, y, z, sky);
 		float ox = (float)(W.Gen.Hash(x, z, y + 777) - 0.5) * 0.3f, oz = (float)(W.Gen.Hash(x, z, y + 999) - 0.5) * 0.3f, r = 0.45f;
 		int tile = b.T[0];
+		P.Look = PlantLook(x, y, z, b);   // (Beta 0.1.6.4: a flower's bloom, straw)
 		foreach (var (ax, az) in new[] { (1, 1), (1, -1) })
 		{
 			int bas = P.Pos.Count;
@@ -364,6 +380,7 @@ public class ChunkMesher
 			}
 			P.Quad(bas); P.Ind.Add(bas); P.Ind.Add(bas + 1); P.Ind.Add(bas + 2); P.Ind.Add(bas + 2); P.Ind.Add(bas + 1); P.Ind.Add(bas + 3);   // both sides
 		}
+		P.Look = default;
 	}
 	// pieces: half-size cubes, each showing its own quarter of the block's picture
 	static readonly (int axis, bool flip)[][] FaceUv = BuildFaceUv();
@@ -434,7 +451,7 @@ public class ChunkMesher
 				var f = Faces[fi];
 				if (!Shows(s, fi)) continue;
 				int tile = f.Dir[1] > 0 ? b.T[1] : f.Dir[1] < 0 ? b.T[2] : b.T[0];
-				var fu = FaceUv[fi]; int bas = P.Pos.Count;
+				var fu = FaceUv[fi]; int bas = P.Pos.Count, faceMask = 15, baseTile = tile;
 				if (cut)
 				{   // which quarters of this face's picture show: the 4 spots in the same layer along the face's axis,
 					// that hold the same block of the same group (put down together) and show their face this way too
@@ -449,9 +466,10 @@ public class ChunkMesher
 						float u = fu[0].flip ? 1 - lp[fu[0].axis] : lp[fu[0].axis], v = fu[1].flip ? 1 - lp[fu[1].axis] : lp[fu[1].axis];
 						mask |= Atlas.Quarter(u > 0.5f ? 1 : 0, v > 0.5f ? 0 : 1);
 					}
-					tile = Atlas.ShapeTile(tile, mask);
+					tile = Atlas.ShapeTile(tile, mask); faceMask = mask == 0 ? 15 : mask;
 				}
 				int na = f.Dir[0] != 0 ? 0 : f.Dir[1] != 0 ? 1 : 2, ta = na == 0 ? 1 : 0, tb = na == 2 ? 1 : 2;
+				P.Look = FaceLook(x, y, z, id, b, f.Dir, World.FloorDiv(X + f.Dir[0], 2), World.FloorDiv(Y + f.Dir[1], 2), World.FloorDiv(Z + f.Dir[2], 2), baseTile, faceMask);   // (Beta 0.1.6.4)
 				bool tinted = Blocks.TakesBiomeTint(id);
 				for (int i = 0; i < 4; i++)
 				{
@@ -475,6 +493,7 @@ public class ChunkMesher
 					P.V(x + lp[0], y + lp[1], z + lp[2], Atlas.UV(tile, u, v), f.Shade * depth * AoLevels[ao[i]], anyLight ? World.LightCurve(sum / cnt) : 0, skySum / cnt,
 						tinted ? CornerTint(tintAt, x + lp[0], z + lp[2]) : white);
 				}
+				P.Look = default;
 				// pick the quad diagonal that keeps the shading smooth (as whole blocks do)
 				if (ao[0] + ao[3] > ao[1] + ao[2]) P.QuadFlipped(bas); else P.Quad(bas);
 			}

@@ -580,7 +580,7 @@ public partial class Main
 			if (arm?.Lower != null) { arm.Pivot.GetParent().RemoveChild(arm.Pivot); arm.Pivot.Position = -arm.Lower.Position; arm.Pivot.Rotation = Vector3.Zero; handArm.AddChild(arm.Pivot); }
 			handBody.Root.QueueFree(); handBody.Root = null;   // (only the arm is kept)
 		}
-		handRoot.Visible = !dead && !menuOpen && !panoCapturing;   // (no hand in the main menu's panorama)
+		handRoot.Visible = !dead && !menuOpen && !panoCapturing && !shotClean;   // (no hand in the main menu's panorama, or in --clean pictures)
 		int id = inv.Held;
 		// (a bag: its full picture while it holds anything)
 		if (handBody.HeldMesh?.MaterialOverride is ShaderMaterial hm && Blocks.IsBag(id) && id == handId && (inv.Data[inv.ActSlot] != null) != handFull)
