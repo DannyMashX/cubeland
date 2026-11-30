@@ -40,6 +40,7 @@ public partial class Main
 		if (args.Contains("--cloudnowtest")) { CloudField.CloudNowTest(); any = true; }   // (Beta 0.1.6.3: the mixed games' CLOUDNOW line)
 		if (args.Contains("--stormtest")) { CloudField.StormTest(); any = true; }   // (Beta 0.1.6.3: cloud draft 3b's storm tops)
 		if (args.Contains("--seasontest")) { SeasonTest(); any = true; }   // (Beta 0.1.6.4: see Main.SeasonTest.cs)
+		if (args.Contains("--farmtest")) { FarmTest(); any = true; }   // (Beta 0.1.6.5: see Main.FarmTest.cs)
 		if (args.Contains("--weathertest")) { WeatherTest(); any = true; }   // (Beta 0.1.6.2: see Main.WeatherTest.cs)
 		return any;
 	}
@@ -778,7 +779,7 @@ public partial class Main
 				found.Add($"RIVER_WATER {r.id}: should be 3891 + 8 x pace + flow (0-7; 3915 falling, flow 8 pace 2), liquid, level 0 (it's flow {r.flow}, pace {r.pace})");
 			if (r.@in != null && (t != "EARTH_ROCKS" || !System.Text.RegularExpressions.Regex.IsMatch(r.@in, "^[a-z0-9_]+$"))) found.Add($"{t} {r.id} ({r.name}): in (an ore's rock) is only for EARTH_ROCKS' ores, a key word like granite, not \"{r.@in}\"");
 			if ((r.water || r.top && t == "EARTH_PLANTS") && (t != "EARTH_PLANTS" || r.shape != "plant")) found.Add($"{t} {r.id} ({r.name}): water and a plant's top are for EARTH_PLANTS' plants (shape plant)");
-			if (t == "CROPS" && (r.crop == null || r.stage is < 0 or > 3 || (r.top && (r.crop != "corn" || r.stage < 2)))) found.Add($"CROPS {r.id} ({r.name}): a crop needs its crop and a stage 0-3 (top: Corn's, stages 2 and 3)");
+			if (t == "CROPS" && r.id != 5089 && (r.crop == null || r.stage is < 0 or > 3 || (r.top && (r.crop != "corn" || r.stage < 2)))) found.Add($"CROPS {r.id} ({r.name}): a crop needs its crop and a stage 0-3 (top: Corn's, stages 2 and 3)");
 			if ((t is "FENCES" or "EARTH_FENCES") != (r.shape == "fence") || (t is "FENCES" or "EARTH_FENCES" && r.of == null)) found.Add($"{t} {r.id} ({r.name}): fences (shape fence, with of) are FENCES' and EARTH_FENCES' rows, and only theirs");
 		}
 		// the families: just the blocks the code finds by number

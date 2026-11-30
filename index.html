@@ -494,8 +494,8 @@
         <ul>
           <li>WASD move &middot; Mouse look &middot; Space jump &middot; Shift sprint &middot; Esc pauses</li>
           <li>Left click break &middot; Right click place or use &middot; Middle click pick block</li>
-          <li>1-9, 0 or scroll wheel pick a hotbar slot &middot; E inventory &middot; T skips time &middot; M sound on/off</li>
-          <li>Creative: F or double-tap Space to fly (Space up, Shift down)</li>
+          <li>1-9, 0 or scroll wheel pick a hotbar slot &middot; E inventory &middot; M sound on/off</li>
+          <li>Creative: F or double-tap Space to fly (Space up, Shift down) &middot; T skips time</li>
           <li>Survival: Q drops one of what you hold &middot; Ctrl+Q or Shift+Q drops the stack &middot; right-click with food to eat it</li>
           <li>Survival: R picks the next offhand slot &middot; F swaps it with your hand</li>
           <li>Inventory (survival): click picks up or puts down a stack &middot; right-click picks up half, or puts down one &middot; drag a held stack across slots to share it out (right-drag: one in each) &middot; double-click gathers &middot; Shift+click moves a stack &middot; Q or Ctrl+Q drops from the slot under the mouse &middot; click outside to drop what you hold</li>
@@ -605,7 +605,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- the ?v= number changes with every update (publish-update.ps1 sets it), so browsers fetch the new textures instead of an old saved copy -->
 <!-- (textures.js also holds the shared data files, data/*.json, as window.GAME_DATA: see build-textures.ps1) -->
-<script src="textures.js?v=beta-0.1.6.4"></script>
+<script src="textures.js?v=beta-0.1.6.5"></script>
 <!-- Earthlike worlds: the plan and the land drawing (the desktop version's C#, translated), run in a Worker (see Earthlike worlds) -->
 <script type="text/plain" id="earth-src">
 // (made by cs2js.py from the desktop plan code: do not edit by hand; fixes go in the translator or the overrides)
@@ -6059,7 +6059,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 // the very first were 26.11.14_1, _2, _3).
 // publish-update.bat sets this for you each time you publish (don't edit it by hand).
 // Every published version stays playable in versions/<folder>/ (see versions.html).
-const GAME_VERSION = 'Beta 0.1.6.4';
+const GAME_VERSION = 'Beta 0.1.6.5';
 // compare two versions: negative if a is older than b, 0 if the same, positive if a is newer.
 // The old date versions come first, then Alpha, then Beta, then any other name; within those, by the numbers.
 function compareVersions(a, b) {
@@ -6519,9 +6519,9 @@ const BURN_TIMES = NUMBERS.BURN_TIMES;   // [[900, 1500], [300, 600]]
 const burnTime = burn => { const [lo, hi] = BURN_TIMES[burn]; return lo + Math.random() * (hi - lo); };
 const torchBurn = new Map();   // world index of a lit or smoldering torch spot -> seconds until it burns down a stage
 // farming (Till & Tend, see farmChanged)
-const crops = new Map();      // world index of a growing (not yet ripe) crop -> lucky ticks it has had in this stage (see stageChance)
-const vines = new Map();      // world index of a grown Cantaloupe vine -> lucky ticks towards its next melon
-const saplings = new Map();   // world index of a sapling -> lucky ticks it has had (see Saplings)
+const crops = new Map();      // world index of a growing (not yet ripe) crop (its lucky ticks: farmTicks, see Seasonal farming)
+const vines = new Map();      // world index of a grown Cantaloupe vine
+const saplings = new Map();   // world index of a sapling (see Saplings)
 const grown = new Set();      // the blocks saplings grew into trees: saved like your changes, but natural, not put there by you (see isNatural)
 const soils = new Set();      // world index of every tilled / fertilized soil block
 const fertLeft = new Map();   // world index of fertilized soil -> ripe harvests it has left (FARM.fertHarvests to start)
@@ -9135,6 +9135,361 @@ window.__seasonLines = name => {
   }
   return out;
 };
+// ===================== Seasonal farming (Beta 0.1.6.5, rules draft 2, the same as the desktop version's) =====================
+// One rule for every crop, vine and sapling: a STEP is a game second (L = 1) in the other world types and a game minute (L = 60) in
+// Earthlike; step s is taken once the clock reaches (s + 1) L. Each step: frost withers an unripe crop (blended Tn under its
+// frost mark), it waits out of its warmth window (blended Ts) or on dry soil in the dry season (blended DRY), else it rolls:
+// a lucky tick when H32(x + 65537 y, z + 65537 s, 7214) / 65536 < its chance; 3 lucky ticks make a stage, as before.
+const FARMSEASON = NUMBERS.FARMSEASON;
+const FARM_STEPS = { grain: GRAIN_STAGES.length - 1 };   // stages a crop grows through (Grain 7, the others 3: see farmStages)
+const farmStages = c => FARM_STEPS[c] || CROP_RIPE;
+const farmL = () => EARTH ? 60 : 1;
+const f1024 = v => Math.floor(v * 1024);
+// the warmth a block feels in game minute M: blended Ts (the window), Tn (frost) and DRY (the dry season)
+const farmWarm = (x, z, M, cellAt = seasonCell) => ({ Ts: seasonBlend(x, z, M, 'Ts', cellAt), Tn: seasonBlend(x, z, M, 'Tn', cellAt), DRY: seasonBlend(x, z, M, 'DRY', cellAt) });
+// the step's hash (0-65535) at block (x, y, z), step s: x + 65537 y and z + 65537 s each taken as their low 32 bits
+const farmHash = (x, y, z, s, salt) => H32(x + 65537 * y, (z + Math.imul(65537, s)) | 0, salt) >>> 16;
+// a crop's rate on its soil in 1024ths: 'wet', 'dry' or 'fert' (fertilized wet soil); ducks only live
+function farmRate(c, soil) {
+  let r = soil === 'dry' ? f1024(CROP[c] && CROP[c].dryRate !== undefined ? CROP[c].dryRate : FARM.dryRate) : 1024;
+  if (soil === 'fert') r = fdiv(r * f1024(FARM.fertRate), 1024);
+  return r;
+}
+// a stage's seconds (T): today's stageTime in the other world types, earthStage in Earthlike; a grown vine's melon time
+const farmStageTime = (c, vine) => vine ? (EARTH ? FARMSEASON.crops.cantaloupe.earthMelon : CROP.cantaloupe.melonTime)
+  : EARTH ? FARMSEASON.crops[c].earthStage : CROP[c] && CROP[c].stageTime ? CROP[c].stageTime : FARM.stageTime;
+const farmChance = (r, T) => Math.min(65536, fdiv(farmL() * 3 * r * 64, T));   // per step, in 65536ths
+// a cached seasonCell for runs over many minutes
+function farmCells() {
+  const m = new Map();
+  return (cx, cz, M) => { const k = (M * 4096 + cz) * 4096 + cx; let e = m.get(k); if (!e) { if (m.size > 200000) m.clear(); m.set(k, e = seasonCell(cx, cz, M)); } return e; };
+}
+// CROPRUN: crop c planted at step-minute M0 on soil ('wet', 'dry', 'fert'), at (x, y, z), stepped until ripe (a vine: its first
+// `melons` melons, each picked at once) or withered, else `days` days: the events, "stage@step", "ripe@step", "melon@step",
+// "withered@step" or "waiting"
+function farmRun(c, soil, x, y, z, M0, days, melons = 3, cellAt = farmCells()) {
+  const L = farmL(), F = FARMSEASON.crops[c], n = farmStages(c), out = [], r = farmRate(c, soil);
+  const s0 = fdiv(M0 * 60, L), s1 = s0 + fdiv(days * 2400, L);
+  let st = 0, k = 0, ripe = false, mel = 0, lastM = null, W = null;
+  for (let s = s0; s < s1; s++) {
+    const M = fdiv(s * L, 60);
+    if (M !== lastM) { W = farmWarm(x, z, M, cellAt); lastM = M; }
+    const vine = ripe;   // (only Cantaloupe goes on after ripe: as a grown vine, which frost withers too: F4's lean)
+    if (W.Tn < F.frost) { out.push(`withered@${s}`); return out; }
+    if (W.Ts < F.low || W.Ts > F.high || soil === 'dry' && W.DRY >= FARMSEASON.dryAt) continue;
+    if (farmHash(x, y, z, s, 7214) >= farmChance(r, farmStageTime(c, vine))) continue;
+    if (++k < 3) continue;
+    k = 0;
+    if (vine) { out.push(`melon@${s}`); if (++mel >= melons) return out; continue; }
+    out.push(`${++st}@${s}`);
+    if (st === n) { out.push(`ripe@${s}`); if (c !== 'cantaloupe') return out; ripe = true; }
+  }
+  out.push('waiting');
+  return out;
+}
+// SAPLINGRUN: a sapling at (x, y, z) from step-minute M0, with room: "grown@step" or "waiting" (it waits while Ts < saplingAt)
+function farmSaplingRun(x, y, z, M0, days, cellAt = farmCells()) {
+  const L = farmL(), c = Math.min(65536, fdiv(L * 3 * 65536, EARTH ? FARMSEASON.earthSapling : SAPLING.growTime));
+  const s0 = fdiv(M0 * 60, L), s1 = s0 + fdiv(days * 2400, L);
+  let k = 0, lastM = null, W = null;
+  for (let s = s0; s < s1; s++) {
+    const M = fdiv(s * L, 60);
+    if (M !== lastM) { W = farmWarm(x, z, M, cellAt); lastM = M; }
+    if (W.Ts < FARMSEASON.saplingAt || farmHash(x, y, z, s, 7215) >= c) continue;
+    if (++k === 3) return `grown@${s}`;
+  }
+  return 'waiting';
+}
+// (tests: the --farmtest lines for the world that's open; formats provisional until agreed with the desktop version)
+window.__farmLines = (name, y = 100) => {
+  const out = [], fnv = (h, v) => Math.imul(h ^ v, 16777619) >>> 0, hex = h => h.toString(16).padStart(8, '0'), unit = EARTH ? 'minute' : 'second';
+  const cellAt = farmCells();
+  for (let j = 0; j < 12; j++) { const x = (397 * j + 64) % WX, z = (263 * j + 96) % WZ; for (const M of [20, 260, 500, 740]) {
+    const W = farmWarm(x, z, M, cellAt); out.push(`CROPWARM ${name} x=${x} z=${z} M=${M} Ts=${W.Ts} Tn=${W.Tn} DRY=${W.DRY}`);
+  } }
+  const spots = [[fdiv(WX, 2), fdiv(WZ, 2)], [fdiv(WX, 4), fdiv(WZ, 4)], [fdiv(3 * WX, 4), fdiv(3 * WZ, 4)]];
+  if (name === 'earth777') spots.push([368, 600]);
+  for (const [x, z] of spots) for (const M0 of [7, 247, 487, 727]) {
+    for (const c of ['turnip', 'potato', 'grain', 'flax', 'corn', 'cantaloupe']) for (const soil of ['wet', 'dry', 'fert'])
+      out.push(`CROPRUN ${name} ${c} ${soil} x=${x} z=${z} M0=${M0} @${unit} ${farmRun(c, soil, x, y, z, M0, 24, 3, cellAt).join(' ')}`);
+    for (const t of ['oak', 'cherry']) out.push(`SAPLINGRUN ${name} ${t} x=${x} z=${z} M0=${M0} @${unit} ${farmSaplingRun(x, y, z, M0, 24, cellAt)}`);
+  }
+  const [mx, mz] = spots[0], C = WEATHER.cell;
+  for (let d = 0; d < 24; d++) {
+    const e = seasonCell(fdiv(mx, C), fdiv(mz, C), 40 * d + 20);
+    out.push(`FRUITDAY ${name} day=${d} cherry=${e.CHERRY === 2 ? 1 : 0} orange=${e.ORANGE} juniper=${e.JUNIPER} dates=1`);
+  }
+  let h = 2166136261;
+  for (const l of out) for (let i = 0; i < l.length; i++) h = fnv(h, l.charCodeAt(i));
+  out.push(`CROPHASH ${name} ${hex(h)}`);
+  return out;
+};
+
+// ---- Seasonal farming on the world's blocks: one step of a crop, a grown vine or a sapling, the wet soil as of a game minute, a
+// melon's side; live stepping (tickFarm) and, in Earthlike worlds, catch-up for land you come back to.
+const WITHERED_CROP = 5089;
+const MELON_SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];   // (+x, -x, +z, -z: a melon's side, round from a hash)
+// which of these soils are wet in game minute M (the wet soil rule worked out for a minute, as Earthlike steps do): touching water
+// (above or beside) or rain-soaked as of M (rain in minutes M - 9 .. M, open sky), and soil joined to that through other tilled
+// soil within FARM.wetReach. Returns a Set of the wet ones. (water: farmWaterSoils(soilSet) when already known; noRain: the wet set
+// for a minute without rain-soaked soil, reused when no soil is rain-soaked this minute: water and the soils don't change while
+// crops step, so it's the same set.)
+function farmWaterSoils(soilSet) {
+  const out = new Set();
+  for (const i of soilSet) {
+    const [x, y, z] = fromIdx(i);
+    for (const [dx, dy, dz] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) if (isWater(getBlock(x + dx, y + dy, z + dz))) { out.add(i); break; }
+  }
+  return out;
+}
+function farmWetAt(soilSet, M, water = farmWaterSoils(soilSet), noRain = null) {
+  const sources = [];
+  for (const i of soilSet) {
+    if (water.has(i)) { sources.push(i); continue; }
+    const [x, y, z] = fromIdx(i);
+    if (rainedRecently(x, z, M) && rainSoaked(x, y, z, M)) sources.push(i);
+  }
+  if (noRain && sources.length === water.size) return noRain;
+  return farmWetFrom(soilSet, sources);
+}
+function farmWetFrom(soilSet, sources) {
+  const dist = new Map(), queue = [];
+  for (const i of sources) { dist.set(i, 0); queue.push(i); }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q], d = dist.get(i);
+    if (d >= FARM.wetReach) continue;
+    const [x, y, z] = fromIdx(i);
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) {
+      const xx = x + dx, yy = y + dy, zz = z + dz;
+      if (xx < 0 || zz < 0 || xx >= WX || zz >= WZ || yy < 0 || yy >= WY) continue;
+      const n = idx(xx, yy, zz);
+      if (soilSet.has(n) && !dist.has(n)) { dist.set(n, d + 1); queue.push(n); }
+    }
+  }
+  return new Set(dist.keys());
+}
+// frost: an unripe crop (or a grown vine) becomes a Withered Crop; a Corn's top goes too
+function farmWither(x, y, z) {
+  if (cropOf(getBlock(x, y, z)) === 'corn') { const up = getBlock(x, y + 1, z); if (BLOCKS[up] && BLOCKS[up].crop === 'corn' && BLOCKS[up].top) setBlock(x, y + 1, z, 0); }
+  setBlock(x, y, z, WITHERED_CROP);
+}
+// a grown vine's melon: on the first free side (empty, on ground a melon can lie on) going round +x, -x, +z, -z from the hash's side
+function farmMelon(x, y, z, s) {
+  const melon = idOf('cantaloupe'), k0 = H32(x + 65537 * y, (z + Math.imul(65537, s)) | 0, 7216) >>> 30;
+  for (let k = 0; k < 4; k++) {
+    const [dx, dz] = MELON_SIDES[(k0 + k) % 4], under = getBlock(x + dx, y - 1, z + dz);
+    if (getBlock(x + dx, y, z + dz) || !(plantsLikeGrass(under) || plantsLikeDirt(under) || under === 6 || isSoil(under))) continue;
+    setBlock(x + dx, y, z + dz, melon);
+    useFertilizer(idx(x, y - 1, z));
+    return true;
+  }
+  return false;
+}
+// one step (s, in game minute M) of whatever grows at world index i: wetAt(soil index) says whether its soil is wet this step;
+// ticks: index -> lucky ticks in this stage; live: played, not caught up (ducks help, and each block's warmth is kept for its minute)
+const farmMemo = new Map();   // (live) world index -> [M, its warmth that minute]
+function farmWarmOf(i, x, z, M, cellAt, live) {
+  if (!live) return farmWarm(x, z, M, cellAt);
+  const e = farmMemo.get(i);
+  if (e && e[0] === M) return e[1];
+  if (farmMemo.size > 100000) farmMemo.clear();
+  const W = farmWarm(x, z, M, cellAt);
+  farmMemo.set(i, [M, W]);
+  return W;
+}
+function farmStepBlock(i, s, M, wetAt, ticks, cellAt = seasonCell, live = false) {
+  const id = world.get(i), b = BLOCKS[id];
+  if (!b) return;
+  const [x, y, z] = fromIdx(i), crop = isGrowingCrop(id), vine = !crop && isGrownVine(id);
+  if (crop || vine) {
+    const c = crop ? cropOf(id) : 'cantaloupe', F = FARMSEASON.crops[c], W = farmWarmOf(i, x, z, M, cellAt, live);
+    if (W.Tn < F.frost) { ticks.delete(i); farmWither(x, y, z); return; }   // 1. frost
+    const si = i - WX * WZ, soil = world.get(si);                             // 2. waiting
+    if (!isSoil(soil) || W.Ts < F.low || W.Ts > F.high) return;
+    const wet = wetAt(si);
+    if (!wet && W.DRY >= FARMSEASON.dryAt) return;
+    if (vine && MELON_SIDES.some(([dx, dz]) => getBlock(x + dx, y, z + dz) === idOf('cantaloupe'))) { ticks.set(i, 0); return; }   // (a melon touches it)
+    let r = wet ? 1024 : f1024(CROP[c] && CROP[c].dryRate !== undefined ? CROP[c].dryRate : FARM.dryRate);   // 3. the roll
+    if (BLOCKS[soil].fert) r = fdiv(r * f1024(FARM.fertRate), 1024);
+    if (live && wet && duckNear(i)) r = fdiv(r * f1024(DUCK_RATE), 1024);     // (a grown duck swimming near: live only)
+    if (farmHash(x, y, z, s, 7214) >= farmChance(r, farmStageTime(c, vine))) return;
+    const k = (ticks.get(i) || 0) + 1;
+    if (k < 3) { ticks.set(i, k); return; }
+    ticks.set(i, 0);                                                          // 4. 3 lucky ticks
+    if (vine) { farmMelon(x, y, z, s); return; }
+    if (c === 'grain') { setBlock(x, y, z, id + 1); return; }
+    const st = b.stage + 1, top = CORN_TOP[st];
+    if (c === 'corn' && top) {   // (Corn's top only into air, or its own top; else it waits at 2 ticks)
+      const up = getBlock(x, y + 1, z);
+      if (up && !(BLOCKS[up] && BLOCKS[up].crop === 'corn' && BLOCKS[up].top)) { ticks.set(i, 2); return; }
+      setBlock(x, y, z, CROP_STAGES[c][st]); setBlock(x, y + 1, z, top);
+    } else setBlock(x, y, z, CROP_STAGES[c][st]);
+    return;
+  }
+  if (b.grows) {   // a sapling: waits under saplingAt; 3 lucky ticks and it grows if it has room (else it tries at its next tick)
+    if (farmWarmOf(i, x, z, M, cellAt, live).Ts < FARMSEASON.saplingAt) return;
+    if (farmHash(x, y, z, s, 7215) >= Math.min(65536, fdiv(farmL() * 3 * 65536, EARTH ? FARMSEASON.earthSapling : SAPLING.growTime))) return;
+    const k = (ticks.get(i) || 0) + 1;
+    if (k < 3) { ticks.set(i, k); return; }
+    if (saplingGrow(x, y, z) === 'grew') ticks.delete(i); else ticks.set(i, 2);
+  }
+}
+// steps s0 .. s1 of the growing things at `list` (world indexes), in ascending index order each step; soils: the soil indexes the
+// wet rule works over (Earthlike: worked out as of each step's minute; the other world types: the soil as it is)
+function farmSteps(list, soils, s0, s1, ticks = new Map()) {
+  const L = farmL(), order = [...list].sort((a, b) => a - b), cellAt = farmCells();
+  const water = EARTH ? farmWaterSoils(soils) : null, noRain = EARTH ? farmWetFrom(soils, water) : null;
+  for (let s = s0; s <= s1; s++) {
+    const M = fdiv(s * L, 60), wet = EARTH ? farmWetAt(soils, M, water, noRain) : null;
+    const wetAt = EARTH ? si => wet.has(si) : si => !!(BLOCKS[world.get(si)] || {}).wet;
+    for (const i of order) farmStepBlock(i, s, M, wetAt, ticks, cellAt);
+  }
+  return ticks;
+}
+// catch-up (Earthlike): a column whose crops were last stepped in minute `last`, grown again now: minutes
+// max(last + 1, now - catchUpDays x 40) .. now - 1, ticks from 0 (its block changes are drawn once, at the end)
+function farmCatchUp(list, soils, last) {
+  const now = Math.floor(worldClock / 60), from = Math.max(last + 1, now - FARMSEASON.catchUpDays * 40);
+  if (from <= now - 1) changeMany(() => farmSteps(list, soils, from, now - 1));
+}
+// ---- Live (the host, or a single player): every step the clock has passed since the last one, for every crop, grown vine and
+// sapling (Earthlike: in the columns grown and not catching up), in ascending index order. Ticks aren't saved: a reload starts
+// them at 0. A clock that goes back starts again from there (steps are taken again, not waited out).
+const farmTicks = new Map();   // world index -> lucky ticks in this stage (live)
+let farmStep = null;           // the last step taken (null: not yet, it starts at floor(clock / L) - 1)
+let farmLiveCells = null;
+const farmGrows = id => isGrowingCrop(id) || isGrownVine(id) || !!(BLOCKS[id] && BLOCKS[id].grows);
+const farmColOf = i => ((Math.floor(i / WX) % WZ) >> 4) * NCX + ((i % WX) >> 4);
+const farmLiveCol = i => { if (!EARTH) return true; const k = farmColOf(i); return world.grown(k % NCX, Math.floor(k / NCX)) && !farmCatch.has(k); };
+function farmLive() {
+  const L = farmL(), want = Math.floor(worldClock / L) - 1;
+  if (farmStep === null || want <= farmStep) { farmStep = want; return; }
+  const order = [];
+  for (const m of [crops, vines, saplings]) for (const i of m.keys()) if (farmLiveCol(i)) order.push(i);
+  if (!order.length) { farmStep = want; return; }
+  order.sort((a, b) => a - b);
+  if (!farmLiveCells) farmLiveCells = farmCells();
+  let live = null, water = null, noRain = null;
+  if (EARTH) { live = new Set(); for (const i of soils) if (farmLiveCol(i)) live.add(i); water = farmWaterSoils(live); noRain = farmWetFrom(live, water); }
+  for (let s = farmStep + 1; s <= want; s++) {
+    const M = fdiv(s * L, 60), wet = EARTH ? farmWetAt(live, M, water, noRain) : null;
+    const wetAt = EARTH ? si => wet.has(si) : si => !!(BLOCKS[world.get(si)] || {}).wet;
+    for (const i of order) farmStepBlock(i, s, M, wetAt, farmTicks, farmLiveCells, true);
+  }
+  farmStep = want;
+}
+// ---- Out of sight (Earthlike, the host): a column let go keeps the last minute its crops were stepped (farmMinutes) and its
+// crops wait; grown again, they take every minute since (at most catchUpDays), a few milliseconds a frame (farmCatchPump), before
+// its chunks are built (Earth holds them), then join the live ones.
+const farmMinutes = new Map();   // column number -> the last minute its crops were stepped (columns let go, and from the save)
+const farmCatch = new Map();     // column number -> { cx, cz, list, soils, next: the next minute to step, ticks } catching up
+const FARM_CATCH_MS = 4;
+function farmInstall(cx, cz) {
+  if (!EARTH || Net.client) return;
+  const k = cz * NCX + cx, M = farmMinutes.get(k), at = colEdits.get(k);
+  farmMinutes.delete(k);
+  const list = [], soilSet = new Set();
+  if (at) for (const i of at) { const id = world.get(i); if (farmGrows(id)) list.push(i); else if (isSoil(id)) { soilSet.add(i); soilIdle.delete(i); } }   // (bare dry soil: 3 minutes from now)
+  if (M === undefined || !list.length) return;   // (nothing growing, or no minute kept: live from now)
+  const now = Math.floor(worldClock / 60);
+  list.sort((a, b) => a - b);
+  for (const i of list) farmTicks.delete(i);
+  farmCatch.set(k, { cx, cz, list, soils: soilSet, next: Math.max(M + 1, now - FARMSEASON.catchUpDays * 40), ticks: new Map(), ms: 0, frames: 0, from: Math.max(M + 1, now - FARMSEASON.catchUpDays * 40) });
+}
+function farmRelease(cx, cz) {
+  if (!EARTH || Net.client) return;
+  const k = cz * NCX + cx, q = farmCatch.get(k), at = colEdits.get(k);
+  let any = false;
+  if (at) for (const i of at) if (farmGrows(world.get(i))) { any = true; farmTicks.delete(i); }
+  farmCatch.delete(k);
+  if (any) farmMinutes.set(k, q ? q.next - 1 : farmStep !== null ? farmStep : Math.floor(worldClock / 60) - 1);
+}
+const farmHolds = (cx, cz) => farmCatch.has(cz * NCX + cx);
+// block changes that only mark what needs building again (the chunks already built, a few a frame), not build it now
+function farmQuiet(fn) {
+  const b = blockBatch = { dirty: new Set(), relight: false };
+  try { fn(); } finally { blockBatch = null; }
+  if (b.relight) relight(b.dirty);
+  for (const k of b.dirty) if (chunkBuiltAt(k)) rebuildSoon.add(k);
+}
+function farmCatchPump() {
+  if (!farmCatch.size || Net.client) return;
+  const t0 = performance.now(), target = farmStep !== null ? farmStep : Math.floor(worldClock / 60) - 1;
+  if (!farmLiveCells) farmLiveCells = farmCells();
+  for (const [k, q] of farmCatch) {
+    if (q.next <= target) {
+      const water = farmWaterSoils(q.soils), noRain = farmWetFrom(q.soils, water), t1 = performance.now();
+      farmQuiet(() => {
+        while (q.next <= target) {
+          const M = q.next, wet = farmWetAt(q.soils, M, water, noRain), wetAt = si => wet.has(si);
+          for (const i of q.list) farmStepBlock(i, M, M, wetAt, q.ticks, farmLiveCells);
+          q.next++;
+          if (performance.now() - t0 >= FARM_CATCH_MS) break;
+        }
+      });
+      q.ms += performance.now() - t1; q.frames++;
+    }
+    if (q.next > target) {   // caught up: live from the next step, its ticks carried on, and its chunks built
+      farmCatch.delete(k);
+      for (const [i, n] of q.ticks) if (n && farmGrows(world.get(i))) farmTicks.set(i, n);
+      window.__farmCaught = { cx: q.cx, cz: q.cz, from: q.from, to: q.next - 1, crops: q.list.length, ms: Math.round(q.ms), frames: q.frames };
+      Earth.requeue(q.cx, q.cz);
+    }
+    if (performance.now() - t0 >= FARM_CATCH_MS) break;
+  }
+}
+// the save's farmMinutes: [[cx, cz, M], ...] for every column holding a growing crop, a grown vine or a sapling (Earthlike)
+function farmMinutesForSave() {
+  const out = new Map(farmMinutes);
+  for (const [k, q] of farmCatch) out.set(k, q.next - 1);
+  const last = farmStep !== null ? farmStep : Math.floor(worldClock / 60) - 1;
+  for (const m of [crops, vines, saplings]) for (const i of m.keys()) {
+    const k = farmColOf(i);
+    if (!out.has(k) && world.grown(k % NCX, Math.floor(k / NCX))) out.set(k, last);
+  }
+  return [...out].sort((a, b) => a[0] - b[0]).map(([k, M]) => [k % NCX, Math.floor(k / NCX), M]);
+}
+function farmLoad(list) {
+  farmMinutes.clear(); farmCatch.clear(); farmTicks.clear(); farmStep = null;
+  if (!EARTH || !Array.isArray(list)) return;
+  for (const e of list) if (Array.isArray(e) && e.length >= 3 && e.every(Number.isInteger) && e[0] >= 0 && e[1] >= 0 && e[0] < NCX && e[1] < NCZ) farmMinutes.set(e[1] * NCX + e[0], e[2]);
+  for (const k of [...farmMinutes.keys()]) if (world.grown(k % NCX, Math.floor(k / NCX))) farmInstall(k % NCX, Math.floor(k / NCX));   // (grown round the start before the save was in)
+}
+// (Beta 0.1.6.5) leaves' fruit: Cherry, Orange and Juniper leaves give theirs only while their own weather cell shows it (as the
+// seasons' looks draw it: CHERRY 2, ORANGE 1, JUNIPER 1 this minute), and then 1 in 2 (FARMSEASON.fruitChance), in every world
+// type; Palm Leaves give Dates 1 in 4 all year, as before. The roll is the game's own random.
+function leafFruitChance(id, x, z) {
+  const b = seasonBase(id), f = b && SEASON_FRUIT[TILE_NAMES[b.t[0]]];
+  if (!f) return 0.25;
+  const C = WEATHER.cell, e = seasonCell(fdiv(x, C), fdiv(z, C), Math.floor(worldClock / 60));
+  return (f === 1 ? e.CHERRY === 2 : f === 2 ? e.ORANGE === 1 : e.JUNIPER === 1) ? FARMSEASON.fruitChance : 0;
+}
+// (tests) HARVEST: harvests a year at a spot, replanting at once: an empty plot is planted at a step when low <= Ts <= high and
+// Tn >= frost (and takes that step); ripe: a harvest, empty from the next step; a vine: a harvest for each melon (picked at once)
+// until it withers; withered: counted, empty again
+window.__farmHarvestLines = (name, places, y = 100) => {
+  const out = [], L = farmL(), S = fdiv(960 * 60, L), cellAt = farmCells();
+  for (const [place, x, z] of places) for (const c of ['turnip', 'potato', 'grain', 'flax', 'corn', 'cantaloupe']) for (const soil of ['wet', 'dry']) {
+    const F = FARMSEASON.crops[c], n = farmStages(c), r = farmRate(c, soil);
+    let planted = false, vine = false, st = 0, k = 0, harvests = 0, withered = 0, lastM = null, W = null;
+    for (let s = 0; s < S; s++) {
+      const M = fdiv(s * L, 60);
+      if (M !== lastM) { W = farmWarm(x, z, M, cellAt); lastM = M; }
+      if (!planted) { if (W.Ts < F.low || W.Ts > F.high || W.Tn < F.frost) continue; planted = true; vine = false; st = 0; k = 0; }
+      if (W.Tn < F.frost) { withered++; planted = false; continue; }
+      if (W.Ts < F.low || W.Ts > F.high || soil === 'dry' && W.DRY >= FARMSEASON.dryAt) continue;
+      if (farmHash(x, y, z, s, 7214) >= farmChance(r, farmStageTime(c, vine))) continue;
+      if (++k < 3) continue;
+      k = 0;
+      if (vine) { harvests++; continue; }
+      if (++st < n) continue;
+      if (c === 'cantaloupe') vine = true; else { harvests++; planted = false; }
+    }
+    out.push(`HARVEST ${name} ${place} x=${x} z=${z} ${c} ${soil} harvests=${harvests} withered=${withered}`);
+  }
+  return out;
+};
+
 // ===================== Earthlike's clouds (Beta 0.1.6.3) =====================
 // Blocky 3D clouds at real heights, shaped by the land and the weather (the user's W7), in Earthlike worlds only: every other world
 // type keeps today's flat clouds. A pure function of the seed, the clock and the place (clouds rules, the same in the desktop
@@ -12610,7 +12965,8 @@ addEventListener('keydown', e => {
     else lastSpaceTap = now;
   }
   if (e.code === 'KeyM') { Sound.toggleMute(); applySettings(); }
-  if (e.code === 'KeyT') worldClock += CLOCK.skip;   // skip ahead 1/8 of a day (5 minutes; a friend's goes back at the host's next tick)
+  // T (creative only, Beta 0.1.6.5): skip ahead 1/8 of a day (5 minutes). A friend's goes to the host, whose next tick brings it
+  if (e.code === 'KeyT' && !SURVIVAL) { if (Net.client) Net.toHost({ t: 'skip' }); else worldClock += CLOCK.skip; }
   const num = e.code.match(/^Digit(\d)$/);
   if (num) selectSlot(num[1] === '0' ? 9 : +num[1] - 1);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -15229,7 +15585,7 @@ addEventListener('mousedown', e => {
     else if (CROP.cantaloupe && hb === idOf('cantaloupe')) giveHarvest('cantaloupe', hit.x, hit.y, hit.z);   // (a melon: its slices)
     else if ((!isLeaves(hb) || holding('hoe')) && !isSnow(hb) && hb !== SNOW_BLOCK) collectBlock(hb, hit.x, hit.y, hit.z);
     if (isLeaves(hb) && !holding('hoe') && Math.random() < 0.2) collect(STICK, hit.x, hit.y, hit.z);
-    if (BLOCKS[hb].fruit && !holding('hoe') && Math.random() < 0.25) collect(BLOCKS[hb].fruit, hit.x, hit.y, hit.z);   // leaves with fruit: a 1 in 4 chance of it
+    if (BLOCKS[hb].fruit && !holding('hoe') && Math.random() < leafFruitChance(hb, hit.x, hit.z)) collect(BLOCKS[hb].fruit, hit.x, hit.y, hit.z);   // leaves with fruit: in its season (see leafFruitChance)
     if (BLOCKS[hb].sapling && !holding('hoe') && Math.random() < SAPLING.dropChance) collect(BLOCKS[hb].sapling, hit.x, hit.y, hit.z);   // and now and then their sapling
     if (hb === GRAIN_RIPE) for (let n = 1 + (Math.random() < 0.5 ? 1 : 0); n > 0; n--) collect(GRAIN_SEEDS, hit.x, hit.y, hit.z);   // ripe Grain: 1-2 Seeds too
     if (isSnow(hb)) dropSnowballs(BLOCKS[hb].layers, hit.x, hit.y, hit.z);   // snow: 2-4 Snowballs for each layer
@@ -15550,7 +15906,7 @@ function fellTree(x, y, z) {
   for (const [a, b, c] of leaves) {
     const lb = getBlock(a, b, c);
     if (Math.random() < 0.2) collect(STICK, a, b, c);
-    if (BLOCKS[lb] && BLOCKS[lb].fruit && Math.random() < 0.25) collect(BLOCKS[lb].fruit, a, b, c);
+    if (BLOCKS[lb] && BLOCKS[lb].fruit && Math.random() < leafFruitChance(lb, a, c)) collect(BLOCKS[lb].fruit, a, b, c);
     if (BLOCKS[lb] && BLOCKS[lb].sapling && Math.random() < SAPLING.dropChance) collect(BLOCKS[lb].sapling, a, b, c);   // (and now and then their sapling)
     setBlock(a, b, c, 0);
   }
@@ -16808,6 +17164,7 @@ function farmChanged(i, old, id, loading) {
   if (isSoil(id)) soils.add(i); else { soils.delete(i); soilIdle.delete(i); }
   if (!(BLOCKS[id] && BLOCKS[id].fert)) fertLeft.delete(i);
   else if (!fertLeft.has(i)) fertLeft.set(i, FARM.fertHarvests);
+  if (old !== id) farmTicks.delete(i);   // (a new block: its lucky ticks start again)
   if (isGrowingCrop(id)) { if (old !== id) crops.set(i, 0); } else crops.delete(i);
   if (isGrownVine(id)) { if (old !== id) vines.set(i, 0); } else vines.delete(i);
   if (BLOCKS[id] && BLOCKS[id].grows) { if (old !== id) saplings.set(i, 0); } else saplings.delete(i);
@@ -16821,58 +17178,15 @@ function useFertilizer(i) {
   if (n > 0) fertLeft.set(i, n);
   else { const [x, y, z] = fromIdx(i); setBlock(x, y, z, soilId(BLOCKS[world.get(i)].wet, false)); }
 }
-// how fast a crop grows on this soil (0 = not on soil: it doesn't grow). c: the crop (Grain if left out); i: where it is
-// (wet soil with a duck in the water nearby grows it a little faster: see Ducks)
-function growRate(soil, c = 'grain', i = -1) {
-  const b = BLOCKS[soil];
-  if (!b || !b.soil) return 0;
-  const dry = CROP[c] && CROP[c].dryRate !== undefined ? CROP[c].dryRate : FARM.dryRate;
-  return (b.wet ? 1 : dry) * (b.fert ? FARM.fertRate : 1) * (b.wet && i >= 0 && duckNear(i) ? DUCK_RATE : 1);
-}
-// Random growth: every second each crop has a small chance of a lucky tick, and FARM.stageHits lucky ticks take it to
-// its next stage. On average a stage still takes stageTime / growRate seconds, but some plants get ahead and some lag a
-// little, so a field doesn't all ripen at the same moment. (Needing 3 ticks, not 1, keeps the randomness gentle.)
-const stageChance = (rate, step, c = 'grain') => Math.min(1, step * rate * FARM.stageHits / (CROP[c] ? CROP[c].stageTime : FARM.stageTime));
+// Growth (Beta 0.1.6.5): crops, grown vines and saplings take the seasonal farming steps (farmLive: a game second a step, a game
+// minute in Earthlike worlds; each a lucky tick by the step's hash, 3 make a stage). They wait out of their season's warmth and,
+// on dry soil, the dry season; frost withers what isn't ripe. Clock skips are stepped through too.
 function tickFarm(dt) {
   if (Net.client) return;   // (in a friend's world their game does it)
   if ((wetTimer -= dt) <= 0) { wetTimer = 2; updateWetSoil(); }
+  farmLive();
   if ((farmTimer += dt) < 1) return;
   const step = farmTimer; farmTimer = 0;
-  // growing
-  for (const [i, got] of [...crops]) {
-    const id = world.get(i), c = cropOf(id);
-    if (!isGrowingCrop(id)) { crops.delete(i); continue; }
-    if (Math.random() >= stageChance(growRate(world.get(i - WX * WZ), c, i), step, c)) continue;
-    const hits = got >= FARM.stageHits ? 1 : got + 1;   // (a save from before random growth held seconds left here)
-    if (hits < FARM.stageHits) { crops.set(i, hits); continue; }
-    const [x, y, z] = fromIdx(i);
-    if (c === 'grain') { setBlock(x, y, z, id + 1); continue; }
-    const st = BLOCKS[id].stage + 1, top = CORN_TOP[st];
-    if (c === 'corn' && top) {   // Corn growing a top: it needs the space above it free (or its own top), or waits for its next lucky tick
-      const up = getBlock(x, y + 1, z);
-      if (up && !(BLOCKS[up] && BLOCKS[up].crop === 'corn' && BLOCKS[up].top)) { crops.set(i, FARM.stageHits - 1); continue; }
-      setBlock(x, y, z, CROP_STAGES[c][st]); setBlock(x, y + 1, z, top);
-    } else setBlock(x, y, z, CROP_STAGES[c][st]);
-  }
-  // grown Cantaloupe vines: lucky ticks (melonTime on average, the soil's rates) towards a melon. Every FARM.stageHits of them
-  // it tries for one, beside it on free ground, if none touches it already
-  for (const [i, got] of [...vines]) {
-    if (!isGrownVine(world.get(i))) { vines.delete(i); continue; }
-    if (Math.random() >= Math.min(1, step * growRate(world.get(i - WX * WZ), 'cantaloupe', i) * FARM.stageHits / CROP.cantaloupe.melonTime)) continue;
-    if (got + 1 < FARM.stageHits) { vines.set(i, got + 1); continue; }
-    vines.set(i, 0);
-    const [x, y, z] = fromIdx(i);
-    growMelon(x, y, z);
-  }
-  // saplings: lucky ticks, like Grain's; on the last one it grows if it can, and if not it tries again at its next lucky tick
-  for (const [i, got] of [...saplings]) {
-    if (!saplings.has(i) || !(BLOCKS[world.get(i)] || {}).grows) { saplings.delete(i); continue; }   // (gone: grown into a Redwood with others, or broken)
-    if (Math.random() >= Math.min(1, step * SAPLING.growHits / SAPLING.growTime)) continue;
-    const hits = got + 1;
-    if (hits < SAPLING.growHits) { saplings.set(i, hits); continue; }
-    const [x, y, z] = fromIdx(i);
-    if (saplingGrow(x, y, z) !== 'grew') saplings.set(i, SAPLING.growHits - 1);   // (no room yet, or a lone Redwood)
-  }
   // grass a cow ate grows back (if it's still Dirt with nothing on top)
   for (const [i, left] of [...grazed]) {
     const bare = world.get(i);   // (Earthlike: a column not grown reads its changes)
@@ -16885,7 +17199,7 @@ function tickFarm(dt) {
   }
   // dry tilled soil with nothing growing on it turns back into Dirt after a while
   for (const i of [...soils]) {
-    if (world.get(i) !== TILLED || world.get(i + WX * WZ)) { soilIdle.delete(i); continue; }
+    if (world.get(i) !== TILLED || world.get(i + WX * WZ) || !farmLiveCol(i)) { soilIdle.delete(i); continue; }   // (Earthlike: only in land grown, caught up)
     const t = (soilIdle.get(i) || 0) + step;
     if (t < FARM.revertTime) { soilIdle.set(i, t); continue; }
     soilIdle.delete(i);
@@ -16897,47 +17211,17 @@ function tickFarm(dt) {
 // to that through other tilled soil, up to FARM.wetReach blocks away. Plain grass or dirt in between stops it.
 function updateWetSoil() {
   if (!soils.size) return;
-  const dist = new Map(), queue = [], M = Math.floor(worldClock / 60);
-  for (const i of soils) {
-    const [x, y, z] = fromIdx(i);
-    for (const [dx, dy, dz] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]])
-      if (isWater(getBlock(x + dx, y + dy, z + dz))) { dist.set(i, 0); queue.push(i); break; }
-    if (!dist.has(i) && rainSoaked(x, y, z, M)) { dist.set(i, 0); queue.push(i); }   // (Beta 0.1.6.2: rained on lately, see the weather)
-  }
-  for (let q = 0; q < queue.length; q++) {
-    const i = queue[q], d = dist.get(i);
-    if (d >= FARM.wetReach) continue;
-    const [x, y, z] = fromIdx(i);
-    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) {
-      const xx = x + dx, yy = y + dy, zz = z + dz;
-      if (xx < 0 || zz < 0 || xx >= WX || zz >= WZ || yy < 0 || yy >= WY) continue;
-      const n = idx(xx, yy, zz);
-      if (soils.has(n) && !dist.has(n)) { dist.set(n, d + 1); queue.push(n); }
-    }
-  }
-  for (const i of [...soils]) {
-    const b = BLOCKS[world.get(i)], want = soilId(dist.has(i), b.fert);
+  let live = soils;   // (Earthlike: only the soil in land grown and caught up; land away keeps its soil as it was)
+  if (EARTH) { live = new Set(); for (const i of soils) if (farmLiveCol(i)) live.add(i); }
+  const wet = farmWetAt(live, Math.floor(worldClock / 60));   // (the same rule the farming steps use)
+  for (const i of [...live]) {
+    const b = BLOCKS[world.get(i)], want = soilId(wet.has(i), b.fert);
     if (world.get(i) !== want) { const [x, y, z] = fromIdx(i); setBlock(x, y, z, want); }
   }
 }
 // a crop's harvest (numbers.json CROPS: each thing, fewest to most), dropped at (x, y, z). A Cantaloupe's is its slices.
 function giveHarvest(c, x, y, z) {
   for (const [h, lo, hi] of CROP_HARVEST[c]) for (let n = lo + Math.floor(Math.random() * (hi - lo + 1)); n > 0; n--) collect(h, x, y, z);
-}
-// a grown Cantaloupe vine at (x, y, z) tries to grow a melon: on the first free spot beside it (starting from a random side),
-// with Dirt, Grass (any), Sand or tilled soil under it. Not if a melon touches it already (one at a time). A melon uses up
-// one of the vine's fertilizer's harvests. Returns true if it grew one.
-function growMelon(x, y, z) {
-  const melon = idOf('cantaloupe'), sides = DOOR_FRONT, k0 = Math.floor(Math.random() * 4);
-  if (sides.some(([dx, dz]) => getBlock(x + dx, y, z + dz) === melon)) return false;
-  for (let k = 0; k < 4; k++) {
-    const [dx, dz] = sides[(k0 + k) % 4], under = getBlock(x + dx, y - 1, z + dz);
-    if (getBlock(x + dx, y, z + dz) || !(plantsLikeGrass(under) || plantsLikeDirt(under) || under === 6 || isSoil(under))) continue;
-    setBlock(x + dx, y, z + dz, melon);
-    useFertilizer(idx(x, y - 1, z));
-    return true;
-  }
-  return false;
 }
 // a crop (any half of Corn) at (x, y, z) is broken or knocked off: what it gives (survival), and Corn's other half goes too.
 // The caller empties (x, y, z) itself. Unripe: its drop (the seed back); ripe: its harvest; a vine: its seed.
@@ -16969,6 +17253,11 @@ function farmUse(hit, hb) {
   const down = isCrop(hb) ? (BLOCKS[hb].top ? 2 : 1) : 0;   // (aiming at a crop: its soil, under it; Corn's top: two down)
   const target = down ? getBlock(hit.x, hit.y - down, hit.z) : hb, ty = hit.y - down;
   if (holding('hoe')) {
+    if (hb === WITHERED_CROP) {   // (Beta 0.1.6.5) a Hoe clears a Withered Crop (it gives nothing; the soil under it stays)
+      setBlock(hit.x, hit.y, hit.z, 0);
+      Sound.break(hb); mobNoise(hit.x, hit.y, hit.z); wearTool(1);
+      return true;
+    }
     if ((!plantsLikeGrass(hb) && !plantsLikeDirt(hb)) || (above && !isWater(above) && !isFlower(above))) return false;
     if (isFlower(above)) { collect(above, hit.x, hit.y + 1, hit.z); setBlock(hit.x, hit.y + 1, hit.z, 0); }
     setBlock(hit.x, hit.y, hit.z, TILLED);
@@ -17671,9 +17960,9 @@ function gatherSave() {
     drying: [...drying],                                   // [[index, seconds left], ...]
     torchBurn: [...torchBurn].map(([i, t]) => [i, Math.round(t)]),   // [[index, seconds until it burns down a stage], ...]
     furnaces: [...furnaces].map(([i, f]) => [i, f]),       // [[index, {fuel, fuelN, heat, queue, t}], ...]
-    crops: [...crops].map(([i, t]) => [i, Math.round(t)]),   // [[index, lucky ticks so far in this stage], ...]
-    saplings: [...saplings],                               // [[index of a sapling, lucky ticks so far], ...]
-    grown: [...grown],                                     // [index, ...] of the blocks saplings grew (natural)
+    // (Beta 0.1.6.5: crops' and saplings' lucky ticks aren't saved any more; Earthlike: the last minute each column's crops were stepped)
+    ...(EARTH ? { farmMinutes: farmMinutesForSave() } : {}),   // [[cx, cz, M], ...]
+    grown: [...grown],                                    // [index, ...] of the blocks saplings grew (natural)
     fert: [...fertLeft],                                   // [[index of fertilized soil, ripe harvests it has left], ...]
     grazed: [...grazed].map(([i, t]) => [i, Math.round(t)]),   // [[index of grass a cow ate, seconds until it grows back], ...]
   };
@@ -17725,12 +18014,12 @@ function applySave(s) {
   for (const [i, left] of s.drying || []) if (drying.has(i)) drying.set(i, Math.max(0, +left || 0));
   for (const [i, left] of s.torchBurn || []) if (torchBurn.has(i)) torchBurn.set(i, Math.max(0, +left || 0));
   for (const [i, f] of s.furnaces || []) if (isFurnace(world.get(i)) && f) furnaces.set(i, f);
-  for (const [i, left] of s.crops || []) if (crops.has(i)) crops.set(i, Math.max(0, +left || 0));
-  for (const [i, n] of s.saplings || []) if (saplings.has(i)) saplings.set(i, Math.max(0, Math.min(SAPLING.growHits - 1, n | 0)));   // (below its last tick)
+  // (a save's "crops" and "saplings" lucky ticks, from before Beta 0.1.6.5, aren't read: they start at 0)
   for (const i of s.grown || []) if (edits.has(i)) grown.add(i);
   for (const [i, n] of s.fert || []) if (BLOCKS[world.get(i)] && BLOCKS[world.get(i)].fert) fertLeft.set(i, Math.max(1, n | 0));
   for (const [i, left] of s.grazed || []) if (grazedBare(world.get(i))) grazed.set(i, Math.max(0, +left || 0));
   applyPlayerSave(s);
+  farmLoad(s.farmMinutes);   // (after the clock: Earthlike columns grown already catch up from their minute)
 }
 // blocks you changed, put back on top of the freshly grown terrain (also used when joining a friend's game)
 function applyEdits(idxs, ids) {
@@ -18041,6 +18330,8 @@ addEventListener('pagehide', () => autoSave());
       }
     } else if (d.t === 'stime') {   // (a friend's staircase)
       setSunTime(Math.min(1, Math.max(0, +d.time || 0)));
+    } else if (d.t === 'skip') {    // (a friend's T: in a creative world only, the same as yours)
+      if (!SURVIVAL) worldClock += CLOCK.skip;
     } else if (d.t === 'sdrop') {
       stairDrop(d.id | 0, d.n | 0, d.w | 0, null, [+d.x || 0, +d.y || 0, +d.z || 0]);
     } else if (d.t === 'pickup') {
@@ -18780,6 +19071,7 @@ const Earth = (() => {
         setColHeight(x, z, y); raiseChunkTop(x, z, y); setColSkyTop(x, z, computeSkyTop(x, z, y));
       }
     }
+    farmInstall(cx, cz);   // (Beta 0.1.6.5: its crops catch up on the time away, before its chunks are built)
     const top = chunkTopAt(cx, cz);
     for (let cy = 0; cy < NCY; cy++) { const ck = chunkKey(cx, cy, cz); if (cy * CS >= top) setChunkBuilt(ck); else dirty.add(ck); }   // (above its top: empty sky)
     for (const [dx, dz] of SIDES) {
@@ -18813,6 +19105,7 @@ const Earth = (() => {
     while (n < pending.length && performance.now() - start < budgetMs) {
       const e = pending[n++], [cx, cy, cz] = e;
       if (!world.grown(cx, cz) || chunkBuiltAt(chunkKey(cx, cy, cz))) continue;
+      if (farmHolds(cx, cz)) continue;   // (its crops are still catching up: queued again once they have, see requeue)
       if (!groupInRange(e[4])) { farBuilds.push(e); continue; }
       buildChunk(cx, cy, cz);
     }
@@ -18821,8 +19114,16 @@ const Earth = (() => {
   // a column the players have left: its meshes go now (past the render distance, where changed chunks otherwise wait until you
   // come back), and its blocks (its changes stay in edits)
   function release(cx, cz) {
+    farmRelease(cx, cz);   // (Beta 0.1.6.5: its crops wait, from the last minute they were stepped)
     for (let cy = 0; cy < NCY; cy++) { const ck = chunkKey(cx, cy, cz); if (chunkPartsAt(ck)) groupsDirty.add(groupOf(ck)); rebuildSoon.delete(ck); }
     world.release(cx, cz); grownCols.delete(cz * NCX + cx);
+  }
+  // a column whose crops have caught up: its chunks (held till now) go to be built
+  function requeue(cx, cz) {
+    if (!world.grown(cx, cz)) return;
+    const top = chunkTopAt(cx, cz), dirty = new Set();
+    for (let cy = 0; cy * CS < top; cy++) { const ck = chunkKey(cx, cy, cz); if (!chunkBuiltAt(ck)) dirty.add(ck); }
+    if (dirty.size) queueBuilds(dirty);
   }
   // every column within r of (cx, cz), drawn side by side and put in, in order (opening the world, joining)
   async function growNow(cx, cz, r) {
@@ -18928,7 +19229,7 @@ const Earth = (() => {
     drawing: drawing.size - drawn.length, waiting: drawn.length, pending: pending.length, failed: failed.size, far: farBuilds.length });
   const drySpots = () => start().then(() => ask({ kind: 'dry' })).then(m => m.spots);
   const elsewhere = (sx, sz, skip, seed) => start().then(() => ask({ kind: 'elsewhere', sx, sz, skip, seed }));
-  return { start, open, settle, joined, tick, pumpBuilds, growNow, spawn, state, drySpots, elsewhere, get live() { return live; } };
+  return { start, open, settle, joined, tick, pumpBuilds, requeue, growNow, spawn, state, drySpots, elsewhere, get live() { return live; } };
 })();
 
 // ===================== Game loop =====================
@@ -18960,6 +19261,7 @@ function frame(now) {
   if (worldLoaded) { tickEverSparks(dt); spinSaw(dt); tickDoorSwings(dt); slideRivers(dt); seasonTick(); }
   pumpRebuildSoon();
   if (EARTH) Earth.tick(dt);   // (Earthlike: the land round the players)
+  if (EARTH && worldLoaded) farmCatchPump();   // (and the crops of land just grown again catching up, a few milliseconds a frame)
 
   // movement intent
   let fx = 0, fz = 0;
@@ -19153,7 +19455,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   }
   HOTBAR[act] = keep;
   table('numbers', { STACK_MAX, SMELT_TIME, BURN_TIMES, FARM, CROPS: CROP, SAPLING, DURABILITY, ARMOR_DURABILITY, ARMOR_SHARE, PICK_TIER, STRATA_PICKAXE, PICK_STAGES,
-    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS, SEASONLOOK });
+    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS, SEASONLOOK, FARMSEASON });
   // smelting: the fuel and the smelts by key, in the Kiln's and Foundry's order (the deep layers' smelts, tall: true, are
   // in SMELTS only while tall worlds are on, so they're also checked on their own against the strata)
   const S = D.smelting, key = id => blockKey(id) || `(no block ${id})`, sd = [];

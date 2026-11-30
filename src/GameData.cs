@@ -46,6 +46,7 @@ public sealed class NumbersData
 	public SkyEventNumbers SKYEVENTS;   // (Beta 0.1.6.3)
 	public CloudNumbers CLOUDS;          // (Beta 0.1.6.3) Earthlike's clouds
 	public SeasonLookNumbers SEASONLOOK; // (Beta 0.1.6.4) the seasons' looks
+	public FarmSeasonNumbers FARMSEASON; // (Beta 0.1.6.5) seasonal farming
 }
 // the day and the calendar (Beta 0.1.6.1): see data/numbers.json's _notes
 public sealed class ClockNumbers
@@ -89,6 +90,9 @@ public sealed class SeasonLookNumbers
 	public int colourAt, colourRamp, bareAt, bareRamp, backAt, backRamp, margin, litterReach, dryAt, dryRamp, strawAt, strawRamp, bloomTop, frostAt, frostRamp, cherryAt, blossomMin, cherryMin;
 	public int[] orangeDays, juniperDays; public Dictionary<string, int[]> colours;
 }
+// (Beta 0.1.6.5) seasonal farming (see World.FarmSeason.cs and numbers.json's note)
+public sealed class FarmSeasonNumbers { public Dictionary<string, FarmCropSeason> crops; public int saplingAt, earthSapling, dryAt, catchUpDays; public double fruitChance; }
+public sealed class FarmCropSeason { public int low, high, frost, earthStage, earthMelon; }
 public sealed class WeatherSlow { public double sandstorm, blizzard; }
 public sealed class WeatherView { public int[] fog, sand; public int blizzard; }
 // (Beta 0.1.6.2) mobs.json WEATHER: sheltering (R on the 0-1024 scale; who: most / storms / worst)

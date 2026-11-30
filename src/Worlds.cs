@@ -39,7 +39,8 @@ public static class Worlds
 		public Dictionary<long, float> Drying = new(), TorchBurn = new(), Crops = new();   // (crops: lucky ticks so far in each stage)
 		public Dictionary<long, int> Fert = new();   // fertilized soil -> harvests left
 		public Dictionary<long, float> Grazed = new();   // grass a cow ate -> seconds until it grows back
-		public Dictionary<long, float> Saplings = new();   // saplings: lucky ticks so far
+		public Dictionary<long, float> Saplings = new();   // saplings: lucky ticks so far (Beta 0.1.6.5: no longer written, nor this one's Crops)
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long[][] FarmMinutes;   // (Beta 0.1.6.5, Earthlike: [cx, cz, the last minute its farm was stepped])
 		public long[] Grown = Array.Empty<long>();          // the blocks saplings grew (natural, not put there)
 		public Dictionary<long, Kilns.Kiln> Kilns = new();
 	}

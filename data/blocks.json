@@ -642,7 +642,8 @@
     {"id": 3718, "name": "Cantaloupe Vine", "pictures": "cantaloupe_vine_stage_0", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.15, 0, 0.15, 0.85, 0.2, 0.85], "drop": "cantaloupe_seeds", "crop": "cantaloupe", "stage": 0, "sound": "grass"},
     {"id": 3719, "name": "Cantaloupe Vine", "pictures": "cantaloupe_vine_stage_1", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.15, 0, 0.15, 0.85, 0.3, 0.85], "drop": "cantaloupe_seeds", "crop": "cantaloupe", "stage": 1, "sound": "grass"},
     {"id": 3720, "name": "Cantaloupe Vine", "pictures": "cantaloupe_vine_stage_2", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.15, 0, 0.15, 0.85, 0.4, 0.85], "drop": "cantaloupe_seeds", "crop": "cantaloupe", "stage": 2, "sound": "grass"},
-    {"id": 3721, "name": "Cantaloupe Vine", "pictures": "cantaloupe_vine_stage_3", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.15, 0, 0.15, 0.85, 0.5, 0.85], "drop": "cantaloupe_seeds", "crop": "cantaloupe", "stage": 3, "sound": "grass"}
+    {"id": 3721, "name": "Cantaloupe Vine", "pictures": "cantaloupe_vine_stage_3", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.15, 0, 0.15, 0.85, 0.5, 0.85], "drop": "cantaloupe_seeds", "crop": "cantaloupe", "stage": 3, "sound": "grass"},
+    {"id": 5089, "name": "Withered Crop", "pictures": "withered_crop", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.15, 0, 0.15, 0.85, 0.4, 0.85], "sound": "grass"}
   ],
   "FENCES": [
     {"id": 3760, "name": "Oak Fence", "pictures": "planks", "of": "oak_planks", "shape": "fence", "transparent": true, "sound": "wood", "needs": "axe", "inventory": true},

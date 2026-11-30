@@ -403,6 +403,7 @@ public partial class World
 		}
 		ChunkTop[k] = Math.Min(WY, top);
 		RainForgetChunk(cx, cz);
+		FarmInstall(cx, cz);   // (Beta 0.1.6.5: its farm back in the lists, queued to catch up)
 		var dirty = ColumnChunks(cx, cz, true);
 		if (torch) Relight(dirty);
 		ChunksChanged?.Invoke(dirty);
@@ -411,6 +412,7 @@ public partial class World
 	public void ReleaseColumn(int cx, int cz)
 	{
 		if (!Lazy || !Blocks.Grown(cx, cz)) return;
+		FarmRelease(cx, cz);   // (Beta 0.1.6.5: its farm waits, keeping the last minute it was stepped)
 		var dirty = ColumnChunks(cx, cz, false);
 		Blocks.DropColumn(cx, cz);
 		int k = cz * NCX + cx; ChunkTop[k] = 0;

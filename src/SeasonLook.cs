@@ -88,7 +88,7 @@ public sealed class SeasonLook
 	public static int Hash(long seed, long x, long y, long z, int salt) => (int)(Weather.H32(seed, x + 65537 * y, z, salt) >> 22);
 
 	// ---- per block: the 4 nearest cells' middles blended by the block's x, z ----
-	public struct Blended { public int Ts, Col, Bare, Pale, Litter, Straw, Dry, Frost; }
+	public struct Blended { public int Ts, Tn, Col, Bare, Pale, Litter, Straw, Dry, Frost; }
 	public static int Blend(int a, int b, int c, int d, int fx, int fz) => (int)F(((long)a * (32 - fx) + (long)b * fx) * (32 - fz) + ((long)c * (32 - fx) + (long)d * fx) * fz, 1024);
 	// (shares: the cells' shares at the minute, by cell; cached by the caller)
 	public Blended BlendAt(long x, long z, Func<int, int, Shares> shares)
@@ -97,7 +97,7 @@ public sealed class SeasonLook
 		int fx = (int)(gx - cell * c0), fz = (int)(gz - cell * r0);
 		Shares A = shares((int)c0, (int)r0), B = shares((int)c0 + 1, (int)r0), C = shares((int)c0, (int)r0 + 1), D = shares((int)c0 + 1, (int)r0 + 1);
 		int Bl(Func<Shares, int> f) => Blend(f(A), f(B), f(C), f(D), fx, fz);
-		return new Blended { Ts = Bl(s => s.Ts), Col = Bl(s => s.Col), Bare = Bl(s => s.Bare), Pale = Bl(s => s.Pale), Litter = Bl(s => s.Litter),
+		return new Blended { Ts = Bl(s => s.Ts), Tn = Bl(s => s.Tn), Col = Bl(s => s.Col), Bare = Bl(s => s.Bare), Pale = Bl(s => s.Pale), Litter = Bl(s => s.Litter),
 			Straw = Bl(s => s.Straw), Dry = Bl(s => s.Dry), Frost = Bl(s => s.Frost) };
 	}
 	// a minute's shares, cell by cell, worked out once each

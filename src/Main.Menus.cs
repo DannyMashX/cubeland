@@ -251,7 +251,7 @@ public partial class Main
 			("Q", "drop one (survival)"), ("Ctrl+Q, Shift+Q", "drop the whole stack"),
 			("R", "next offhand item · over an item in a screen: how to make it"), ("F", "creative: fly (or double-tap Space) · survival: swap offhand and hand"),
 			("Shift + right click", "build against a Crafting Bench, Cutter or Kiln"), ("Shift-click", "in your inventory: move a stack across"),
-			("Double-click", "gather a stack together"), ("T · M", "skip time ahead · sound on or off") })
+			("Double-click", "gather a stack together"), ("T · M", "creative: skip time ahead · sound on or off") })
 		{
 			keys.AddChild(Text(key, 13)); keys.AddChild(Text(what, 13, 0.8f));
 		}
@@ -444,9 +444,9 @@ public partial class Main
 				EggIn = MathF.Round(m.EggIn), Milky = MathF.Round(m.Milky), HungerIn = m.Type == "bear" ? MathF.Round(Math.Max(0, m.HungerIn)) : null, Sow = m.Sow > 0 ? DataKeys.KeyOf(m.Sow) : null }).ToList(),
 			Drops = drops.All.Select(d => new Worlds.DropSave { Id = d.Id, X = d.P.X, Y = d.P.Y, Z = d.P.Z, Age = d.Age, Wear = d.Wear, Data = d.Data, Keep = d.Keep }).ToList(),
 			Drying = new(world.Drying), TorchBurn = world.TorchBurn.ToDictionary(k => k.Key, k => MathF.Round(k.Value)),
-			Crops = world.Crops.ToDictionary(k => k.Key, k => MathF.Round(k.Value)), Fert = new(world.FertLeft),
+			Fert = new(world.FertLeft), FarmMinutes = world.FarmMinutesSave(),   // (Beta 0.1.6.5: crops' and saplings' ticks aren't saved; Earthlike land away keeps its farm minute)
 			Grazed = world.Grazed.ToDictionary(k => k.Key, k => MathF.Round(k.Value)),
-			Saplings = new(world.Saplings), Grown = world.Grown.ToArray(),
+			Grown = world.Grown.ToArray(),
 			Kilns = new(kilns.All),
 		};
 		try { if (!Worlds.WriteSave(current, s)) return false; unsaved = false; return true; }
@@ -472,11 +472,10 @@ public partial class Main
 			LoadExtraStairs(s.Stairs);
 			foreach (var (i, left) in s.Drying) if (world.Drying.ContainsKey(i)) world.Drying[i] = Math.Max(0, left);
 			foreach (var (i, left) in s.TorchBurn) if (world.TorchBurn.ContainsKey(i)) world.TorchBurn[i] = Math.Max(0, left);
-			if (s.Crops != null) foreach (var (i, left) in s.Crops) if (world.Crops.ContainsKey(i)) world.Crops[i] = Math.Max(0, left);
 			if (s.Fert != null) foreach (var (i, n) in s.Fert) if (world.FertLeft.ContainsKey(i)) world.FertLeft[i] = Math.Max(1, n);
 			if (s.Grazed != null) foreach (var (i, left) in s.Grazed) if (i >= 0 && i < world.Blocks.Length && World.Regrows(world.Blocks[i])) world.Grazed[i] = Math.Max(0, left);
-			if (s.Saplings != null) foreach (var (i, n) in s.Saplings) if (world.Saplings.ContainsKey(i)) world.Saplings[i] = Math.Clamp(n, 0, World.SaplingHits - 1);
 			if (s.Grown != null) foreach (long i in s.Grown) if (world.Edits.ContainsKey(i)) world.Grown.Add(i);
+			world.FarmLoaded(s.FarmMinutes);   // (Beta 0.1.6.5: Earthlike land not grown yet waits, then catches up)
 			pendingSave = s;
 		}
 		catch (Exception e) { GD.PrintErr("Could not load the world (it will still play, but may not save): " + e.Message); }

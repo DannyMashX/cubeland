@@ -47,10 +47,10 @@ public partial class World
 	public Func<double> ClockNow;      // (the shared clock)
 	readonly Dictionary<long, (long m, bool wet)> soakCache = new();
 	public void ForgetSoak() => soakCache.Clear();   // (the test switch changed the weather)
-	public bool RainSoaked(int x, int y, int z)
+	public bool RainSoaked(int x, int y, int z, long? minute = null)   // (Beta 0.1.6.5: minute = as of that game minute; else now)
 	{
-		if (Weather == null || ClockNow == null || RainStop(x, z) != y) return false;
-		long m = Weather.Minute(ClockNow()); int cell = Weather.CellSize;
+		if (Weather == null || (minute == null && ClockNow == null) || RainStop(x, z) != y) return false;
+		long m = minute ?? Weather.Minute(ClockNow()); int cell = Weather.CellSize;
 		int cx = (int)Weather.FDiv(x, cell), cz = (int)Weather.FDiv(z, cell); long key = (long)cz * 65536 + cx;
 		if (soakCache.TryGetValue(key, out var hit) && hit.m == m) return hit.wet;
 		bool wet = false;   // (the test switch forces every minute, past ones too)

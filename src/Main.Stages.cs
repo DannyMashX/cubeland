@@ -127,7 +127,7 @@ public partial class Main
 		{
 			int b = world.GetBlock(x, y, z);
 			if (rnd.NextDouble() < 0.2) Collect(Blocks.Stick, x, y, z);   // (what leaves give broken by hand)
-			if (Blocks.B[b].Fruit > 0 && rnd.NextDouble() < 0.25) Collect(Blocks.B[b].Fruit, x, y, z);   // (fruit trees' leaves: Dates, Cherries...)
+			if (Blocks.B[b].Fruit > 0 && world.FruitNow(b, x, z) && rnd.NextDouble() < World.FruitOdds(b)) Collect(Blocks.B[b].Fruit, x, y, z);   // (Beta 0.1.6.5: in season)   // (fruit trees' leaves: Dates, Cherries...)
 			if (Blocks.B[b].Sapling > 0 && rnd.NextDouble() < SaplingDrop) Collect(Blocks.B[b].Sapling, x, y, z);   // (and now and then their sapling)
 			world.SetBlock(x, y, z, 0);
 		}

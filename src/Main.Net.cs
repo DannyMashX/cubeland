@@ -284,6 +284,7 @@ public partial class Main
 			var m = mobList.FirstOrDefault(m => m.K == d.I("k") && m.Dead == 0);
 			if (m != null && others.TryGetValue(conn.PeerId, out var o)) HitMob(m, new Vector3(o.X, o.Y, o.Z));
 		}
+		else if (t == "skip") { if (!Survival) sky.Clock += Nums.N.CLOCK.skip; }   // (Beta 0.1.6.5: a friend's T, in a creative world only, the same as yours)
 		else if (t == "throw" && d.I("id") == Blocks.Snowball)
 		{   // a friend threw a Snowball: this game moves it
 			var at = new Vector3(d.F("x"), d.F("y"), d.F("z")); var v = new Vector3(d.F("vx"), d.F("vy"), d.F("vz"));

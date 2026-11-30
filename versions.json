@@ -1,5 +1,18 @@
 [
     {
+        "version":  "Beta 0.1.6.5",
+        "folder":  "beta-0.1.6.5",
+        "date":  "2026-11-30",
+        "notes":  "New: Crops follow the seasons. Each crop grows only while the weather is warm enough for it: Turnips are the hardiest, then Grain, Flax and Potatoes, and Corn and Cantaloupes want the warmest days. Frost kills a crop that isn\u0027t ripe yet (and a grown Cantaloupe Vine), leaving a Withered Crop: break it, or use a Hoe on it, to clear the soil.",
+        "changes":  [
+                        "New: Crops follow the seasons. Each crop grows only while the weather is warm enough for it: Turnips are the hardiest, then Grain, Flax and Potatoes, and Corn and Cantaloupes want the warmest days. Frost kills a crop that isn\u0027t ripe yet (and a grown Cantaloupe Vine), leaving a Withered Crop: break it, or use a Hoe on it, to clear the soil.",
+                        "New: In Earthlike worlds a crop takes 2 to 3.5 days to ripen on watered soil, and unwatered fields stop in a land\u0027s dry season. In the other world types crops grow as fast as before, but stop in the cold part of the year. Saplings only grow on days of 5 degrees or warmer.",
+                        "New: Fruit trees give their fruit only while you can see it on them, and then 1 time in 2: Cherries in spring, Juniper berries from autumn into winter, Oranges in winter. Palm Leaves still give Dates all year.",
+                        "Changed: The T key (5 minutes ahead) works only in Creative. In multiplayer, a Creative friend\u0027s T moves the host\u0027s clock on.",
+                        "Fixed: In Earthlike worlds, crops in land you had walked away from kept growing out of sight, and their soil could dry out. Now they wait, and catch up on the time they missed when you come back."
+                    ]
+    },
+    {
         "version":  "Beta 0.1.6.4",
         "folder":  "beta-0.1.6.4",
         "date":  "2026-11-29",

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using B = Cubeland.Blocks;
 
 namespace Cubeland;
@@ -64,9 +65,8 @@ public partial class World
 		foreach (var (bx, by, bz, bid) in plan) { SetBlock(bx, by, bz, bid); Grown.Add(Idx(bx, by, bz)); }
 		return Growth.Grew;
 	}
-	readonly System.Random farmRnd = new();
 
-	// Random growth: every second each crop has a small chance of a lucky tick, and StageHits lucky ticks take it to its
+	// Random growth (Beta 0.1.6.5: by hash, step by step, with the seasons: World.FarmSeason.cs): every second each crop has a small chance of a lucky tick, and StageHits lucky ticks take it to its
 	// next stage. On average a stage still takes StageTime / GrowRate seconds, but some plants get ahead and some lag a
 	// little, so a field doesn't all ripen at the same moment. (Needing 3 ticks, not 1, keeps the randomness gentle.)
 	public static readonly int StageHits = Nums.N.FARM.stageHits;
@@ -96,37 +96,11 @@ public partial class World
 
 	void TickFarm(float dt)
 	{
+		FarmLive();   // (Beta 0.1.6.5: crops, vines and saplings step by the clock, with the seasons: World.FarmSeason.cs)
+		FarmCatchUpTick(CatchUpMs);   // (and Earthlike land grown again catches up, a few milliseconds a frame)
 		if ((wetTimer -= dt) <= 0) { wetTimer = 2; UpdateWetSoil(); }
 		if ((farmTimer += dt) < 1) return;
 		float step = farmTimer; farmTimer = 0;
-		foreach (long i in new List<long>(Crops.Keys))
-		{
-			int id = Blocks[i];
-			if (!B.CropGrows(id)) { Crops.Remove(i); continue; }
-			var (x, y, z) = FromIdx(i);
-			var cn = B.CropNums(id);
-			bool vine = B.B[id] is { Crop: "cantaloupe", Stage: 3 };   // (a grown vine: its lucky ticks make melons, one at a time)
-			if (vine && MelonBeside(x, y, z)) { Crops[i] = 0; continue; }
-			float rate = i >= Up ? GrowRate(Blocks[i - Up], id) * (B.SoilWet(Blocks[i - Up]) && DuckNear?.Invoke(i - Up) == true ? DuckRate : 1) : 0;   // (a duck near wet soil: faster)
-			if (farmRnd.NextDouble() >= StageChance(rate, step, vine ? cn.melonTime : cn?.stageTime ?? 0)) continue;
-			int hits = (int)Crops[i] + 1;
-			if (Crops[i] >= StageHits) hits = 1;   // (a save from before random growth held seconds left here)
-			if (hits < StageHits) { Crops[i] = hits; continue; }
-			if (vine) { if (GrowMelon(x, y, z)) { Crops[i] = 0; UseFertilizer(i - Up); } else Crops[i] = StageHits - 1; continue; }   // (no room: it tries at its next lucky tick)
-			int next = B.CropNext(id);
-			if (B.B[next] is { Crop: "corn", Stage: 2 } && (!Inside(x, y + 1, z) || GetBlock(x, y + 1, z) != 0)) { Crops[i] = StageHits - 1; continue; }   // (Corn grows its top into air only)
-			SetBlock(x, y, z, next);
-			if (B.B[next] is { Crop: "corn", Stage: >= 2 } nb) SetBlock(x, y + 1, z, B.CropBlock("corn", nb.Stage, true));
-		}
-		foreach (long i in new List<long>(Saplings.Keys))
-		{
-			if (!Saplings.ContainsKey(i) || B.Get(Blocks[i])?.Grows == null) { Saplings.Remove(i); continue; }   // (gone: grown into a Redwood with others, or broken)
-			if (farmRnd.NextDouble() >= System.Math.Min(1, step * SaplingHits / SaplingTime)) continue;
-			float hits = Saplings[i] + 1;
-			if (hits < SaplingHits) { Saplings[i] = hits; continue; }
-			var (x, y, z) = FromIdx(i);
-			if (GrowSapling(x, y, z) != Growth.Grew) Saplings[i] = SaplingHits - 1;   // (no room yet, or a lone Redwood: it tries again at its next lucky tick)
-		}
 		foreach (long i in new List<long>(Grazed.Keys))
 		{
 			int was = Blocks[i];
@@ -138,6 +112,7 @@ public partial class World
 		}
 		foreach (long i in new List<long>(Soils))
 		{
+			if (Catching(i)) continue;   // (Beta 0.1.6.5: a column catching up keeps its soil as it was)
 			if (Blocks[i] != B.Tilled || (i + Up < Blocks.Length && Blocks[i + Up] != 0)) { soilIdle.Remove(i); continue; }
 			float t = soilIdle.GetValueOrDefault(i) + step;
 			if (t < RevertTime) { soilIdle[i] = t; continue; }
@@ -151,27 +126,15 @@ public partial class World
 	// sides from a random one; only when none touches it already ----
 	static readonly (int, int)[] sides4 = { (1, 0), (-1, 0), (0, 1), (0, -1) };
 	bool MelonBeside(int x, int y, int z) { foreach (var (dx, dz) in sides4) if (GetBlock(x + dx, y, z + dz) == B.Cantaloupe) return true; return false; }
-	bool GrowMelon(int x, int y, int z)
-	{
-		if (MelonBeside(x, y, z)) return false;
-		int s0 = farmRnd.Next(4);
-		for (int k = 0; k < 4; k++)
-		{
-			var (dx, dz) = sides4[(s0 + k) % 4]; int mx = x + dx, mz = z + dz;
-			if (!Inside(mx, y, mz) || GetBlock(mx, y, mz) != 0 || !B.MelonGround(GetBlock(mx, y - 1, mz))) continue;
-			SetBlock(mx, y, mz, B.Cantaloupe);
-			return true;
-		}
-		return false;
-	}
 	static readonly (int, int, int)[] wetTouch = { (0, 1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1) };
 	static readonly (int, int, int)[] around6 = { (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0) };
 	// which soil is wet: soil touching water (above or beside it), and soil joined to that through other tilled soil
 	void UpdateWetSoil()
 	{
 		if (Soils.Count == 0) return;
+		var soils = catching.Count == 0 ? Soils : new HashSet<long>(Soils.Where(i => !Catching(i)));   // (Beta 0.1.6.5: not the columns catching up)
 		var dist = new Dictionary<long, int>(); var queue = new List<long>();
-		foreach (long i in Soils)
+		foreach (long i in soils)
 		{
 			var (x, y, z) = FromIdx(i);
 			foreach (var (dx, dy, dz) in wetTouch)
@@ -188,10 +151,10 @@ public partial class World
 				int xx = x + dx, yy = y + dy, zz = z + dz;
 				if (!Inside(xx, yy, zz)) continue;
 				long n = Idx(xx, yy, zz);
-				if (Soils.Contains(n) && !dist.ContainsKey(n)) { dist[n] = d + 1; queue.Add(n); }
+				if (soils.Contains(n) && !dist.ContainsKey(n)) { dist[n] = d + 1; queue.Add(n); }
 			}
 		}
-		foreach (long i in new List<long>(Soils))
+		foreach (long i in new List<long>(soils))
 		{
 			int want = B.SoilId(dist.ContainsKey(i), B.SoilFert(Blocks[i]));
 			if (Blocks[i] != want) { var (x, y, z) = FromIdx(i); SetBlock(x, y, z, want); }

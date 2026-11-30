@@ -175,7 +175,7 @@ public partial class Main
 		if (Survival && staged && Blocks.OreIndex(hb) >= 0) for (int n = Blocks.B[hb].Layer; n > 1; n--) Collect(DropFor(hb), h.X, h.Y, h.Z);   // (an ore in layer n gives n Chunks)
 		Sound.I?.Break(hb);
 		if (Blocks.IsLeaves(hb) && !inv.Holding("hoe") && rnd.NextDouble() < 0.2) Collect(Blocks.Stick, h.X, h.Y, h.Z);
-		if (Blocks.B[hb].Fruit > 0 && !inv.Holding("hoe") && rnd.NextDouble() < 0.25) Collect(Blocks.B[hb].Fruit, h.X, h.Y, h.Z);
+		if (Blocks.B[hb].Fruit > 0 && !inv.Holding("hoe") && world.FruitNow(hb, h.X, h.Z) && rnd.NextDouble() < World.FruitOdds(hb)) Collect(Blocks.B[hb].Fruit, h.X, h.Y, h.Z);   // (Beta 0.1.6.5: Cherry, Orange, Juniper only while they show it, 1 in 2)
 		if (Blocks.B[hb].Sapling > 0 && !inv.Holding("hoe") && rnd.NextDouble() < SaplingDrop) Collect(Blocks.B[hb].Sapling, h.X, h.Y, h.Z);   // and now and then their sapling   // fruit trees' leaves (Palm: Dates): a 1 in 4 chance of their fruit
 		if (hb == Blocks.GrainRipe) for (int n = 1 + rnd.Next(2); n > 0; n--) Collect(Blocks.GrainSeeds, h.X, h.Y, h.Z);   // ripe Grain: 1-2 seeds too
 		var b = Blocks.B[hb];
@@ -217,6 +217,12 @@ public partial class Main
 		int ty = onCrop ? (Blocks.B[hb].Top ? y - 2 : y - 1) : y, target = onCrop ? world.GetBlock(x, ty, z) : hb;
 		if (inv.Holding("hoe"))
 		{
+			if (hb == World.WitheredCrop)
+			{   // (Beta 0.1.6.5) a Hoe clears a Withered Crop (it gives nothing; the soil under it stays)
+				world.SetBlock(x, y, z, 0);
+				Sound.I?.Break(hb); MobNoise(x, y, z); WearTool(1);
+				return true;
+			}
 			if (!PlantGround(hb) || (above != 0 && !Blocks.IsWater(above) && !Blocks.IsFlower(above))) return false;
 			if (Blocks.IsFlower(above)) { Collect(above, x, y + 1, z); world.SetBlock(x, y + 1, z, 0); }
 			world.SetBlock(x, y, z, Blocks.Tilled);

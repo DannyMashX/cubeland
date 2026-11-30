@@ -1390,6 +1390,11 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		}
 		if (args.Contains("--weatherplay")) WeatherPlayTick();   // (test, Beta 0.1.6.2: Main.WeatherPlay.cs)
 		if (args.Contains("--earthrecipes") && !earthRecipesTested && !menuOpen && shotTimer > 0.3f) EarthRecipeTest();   // (test, Beta 0.1.6.0: Main.Recipes.cs)
+		if (args.Contains("--catchuptest") && !catchUpTested && !menuOpen && shotTimer > 0.3f) CatchUpTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
+		if (args.Contains("--skiptest") && !skipTested && !menuOpen && shotTimer > 0.3f) SkipTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
+		if (args.Contains("--wintertest") && !winterTested && !menuOpen && inv.Survival && shotTimer > 0.3f) WinterTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
+		if (!farmSaveTested && !menuOpen && shotTimer > 0.3f && args.Any(a => a.StartsWith("--farmsavetest="))) FarmSaveTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
+		if (args.Contains("--mixfarm") && !menuOpen && shotTimer > 0.3f) MixFarm();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--earthlife") && !earthLifeTested && !menuOpen && shotTimer > 0.3f)
 		{   // (test, Beta 0.1.5.5: animals in an Earthlike world)
 			earthLifeTested = true;
@@ -1424,6 +1429,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		if (args.Contains("--farm") && !farmTested && !menuOpen)
 		{   // (test: a row of soil in front of you with water at one end, tilled and planted the way you would, then 200 seconds of growing)
 			farmTested = true;
+			FarmTestClock();   // (Beta 0.1.6.5: crops follow the clock: day 9 noon)
 			void Check(string what, bool ok) => GD.Print((ok ? "PASS " : "FAIL ") + what);
 			player.Yaw = 0;   // (lined up with the blocks)
 			var fwd = new Vector3(0, 0, -1); var side = new Vector3(-1, 0, 0);
@@ -1444,11 +1450,11 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 				if (k == 1) { inv.SetSlot(0, Blocks.BoneAsh); FarmUse(x, y + 1, z, world.GetBlock(x, y + 1, z)); }   // (fertilized by clicking the crop)
 			}
 			Check("hoe tills grass and seeds go in", Enumerable.Range(1, 8).All(k => { var (x, z) = At(k); return Blocks.IsSoil(world.GetBlock(x, y, z)) && world.GetBlock(x, y + 1, z) == Blocks.GrainStages[0]; }));
-			for (int s = 0; s < 3; s++) world.TickTimers(1);
+			for (int s = 0; s < 3; s++) FarmTick(1);
 			string Soil() => string.Join(" ", Enumerable.Range(1, 8).Select(k => { var (x, z) = At(k); return world.GetBlock(x, y, z) + "/" + world.GetBlock(x, y + 1, z); }));
 			GD.Print("farm after 3s (soil/crop): " + Soil());
 			Check("soil joined to water is wet up to 5 away, the next is dry", Enumerable.Range(1, 6).All(k => { var (x, z) = At(k); return Blocks.SoilWet(world.GetBlock(x, y, z)); }) && !Blocks.SoilWet(world.GetBlock(At(7).x, y, At(7).z)));
-			for (int s = 0; s < 400; s++) world.TickTimers(1);
+			for (int s = 0; s < 400; s++) FarmTick(1);
 			GD.Print("farm after 403s (soil/crop): " + Soil());
 			var (fx, fz) = At(1);
 			Check("wet + fertilized is ripe", world.GetBlock(fx, y + 1, fz) == Blocks.GrainRipe);
@@ -1766,6 +1772,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		{   // (test, survival: the crops besides Grain: a row of wet tilled soil by water, each seed planted the way you would, grown,
 			//  harvested; Corn's halves; a Cantaloupe Vine's melons; a Potato planted, not eaten, at bare soil; a Jug of Milk's jug back)
 			cropTested = true;
+			FarmTestClock();   // (Beta 0.1.6.5: crops follow the clock: day 9 noon)
 			void Check(string what, bool ok) => GD.Print((ok ? "PASS " : "FAIL ") + what);
 			int x0 = (int)player.Pos.X + 3, z0 = (int)player.Pos.Z, y = world.Heights[z0 * World.WX + x0];
 			for (int dx = -2; dx < 12; dx++) for (int dz = -2; dz <= 4; dz++)
@@ -1796,7 +1803,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			health = MaxHealth;
 			// fertilize the potato's soil, then let it all grow
 			inv.SetSlot(0, Blocks.BoneAsh); FarmUse(x0 + 2, y + 1, z0, world.GetBlock(x0 + 2, y + 1, z0));
-			for (int s = 0; s < 1500; s++) world.TickTimers(1);
+			for (int s = 0; s < 1500; s++) FarmTick(1);
 			string Row() => string.Join(" ", Enumerable.Range(1, 7).Select(k => DataKeys.KeyOf(world.GetBlock(x0 + k, y + 1, z0)) + (k == 5 ? "/" + DataKeys.KeyOf(world.GetBlock(x0 + k, y + 2, z0)) : "")));
 			GD.Print("crops after 1500s: " + Row());
 			Check("after 25 minutes on wet soil, every crop is ripe (Grain stage 7, the others 3)", world.GetBlock(x0 + 1, y + 1, z0) == Blocks.GrainRipe && Enumerable.Range(1, 5).All(k => Blocks.B[world.GetBlock(x0 + 1 + k, y + 1, z0)] is { Stage: 3 }));
@@ -1817,7 +1824,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			Check($"breaking ripe Corn's top takes both halves and gives 2-3 Corn once ({corn})", corn is >= 2 and <= 3 && world.GetBlock(x0 + 5, y + 1, z0) == 0 && world.GetBlock(x0 + 5, y + 2, z0) == 0);
 			int slices = BreakAt(x0 + 7, y + 1, z0, "cantaloupe_slice");
 			Check($"a Cantaloupe gives 3-5 slices ({slices}); its vine stays", slices is >= 3 and <= 5 && world.GetBlock(x0 + 6, y + 1, z0) == Blocks.CropBlock("cantaloupe", 3));
-			for (int s = 0; s < 1500; s++) world.TickTimers(1);
+			for (int s = 0; s < 1500; s++) FarmTick(1);
 			// (the melon grows on a free side, picked at random: the bare dirt, or now the harvested Corn's soil too)
 			Check("and grows another melon, on a free side", (world.GetBlock(x0 + 7, y + 1, z0) == Blocks.Cantaloupe) != (world.GetBlock(x0 + 5, y + 1, z0) == Blocks.Cantaloupe));
 			world.SetBlock(x0 + 1, y + 2, z0 + 2, 0); int unripe = BreakAt(x0 + 1, y + 1, z0 + 2, "corn"); Check($"unripe Corn gives its seed back: 1 Corn ({unripe})", unripe == 1);
@@ -2353,6 +2360,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			//  the tree the world grows there, only with room for its trunk; a Redwood from four; an Oak in the plains; what grows is
 			//  natural; the save. Best with --survival --biomes)
 			saplingTested = true;
+			FarmTestClock();   // (Beta 0.1.6.5: crops follow the clock: day 9 noon)
 			void Check(string what, bool ok) => GD.Print((ok ? "PASS " : "FAIL ") + what);
 			int Id(string key) => DataKeys.IdOf(key);
 			int oak = Id("oak_sapling"), palm = Id("palm_sapling"), cedar = Id("cedar_sapling"), redwood = Id("redwood_sapling");
@@ -2394,13 +2402,13 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			world.SetBlock(nx, y + 2, z0, Blocks.Stone); world.SetBlock(leaf.x, leaf.y, leaf.z, Blocks.Glass);
 			Check("a sapling under a block has no room to grow", world.GrowSapling(nx, y, z0, justLook: true) == World.Growth.NoRoom);
 			int secs = 0;
-			while ((world.GetBlock(x0, y, z0) == oak || world.Saplings.GetValueOrDefault(ni) < World.SaplingHits - 1) && secs < 40000) { world.TickTimers(1); secs++; }
+			while ((world.GetBlock(x0, y, z0) == oak || world.Saplings.GetValueOrDefault(ni) < World.SaplingHits - 1) && secs < 40000) { FarmTick(1); secs++; }
 			Check($"a sapling grows by itself after a while ({secs} s here; {World.SaplingTime} s on average)", world.GetBlock(x0, y, z0) != oak && secs > 3);
 			Check($"into the {want} the world grows there, every block of it ({plan?.Count} blocks)", plan != null && plan.All(p => world.GetBlock(p.x, p.y, p.z) == p.id) && world.GetBlock(x0, y, z0) == Blocks.Log);
 			Check("what grew is natural (felling and stage breaking treat it as a tree), and saved", plan != null && plan.All(p => Natural(p.x, p.y, p.z) && world.Edits.ContainsKey(World.Idx(p.x, p.y, p.z))) && !world.Saplings.ContainsKey(gi));
 			Check("with no room for its trunk, it waits (at its last lucky tick)", world.GetBlock(nx, y, z0) == oak && world.Saplings.GetValueOrDefault(ni) == World.SaplingHits - 1 && world.GetBlock(nx, y + 2, z0) == Blocks.Stone);
 			world.SetBlock(nx, y + 2, z0, 0); secs = 0;
-			while (world.GetBlock(nx, y, z0) == oak && secs < 40000) { world.TickTimers(1); secs++; }
+			while (world.GetBlock(nx, y, z0) == oak && secs < 40000) { FarmTick(1); secs++; }
 			Check($"with room again, it grows at its next lucky tick ({secs} s)", world.GetBlock(nx, y, z0) == Blocks.Log);
 			Check("its leaves never break anything (the Glass in their way is still there)", world.GetBlock(leaf.x, leaf.y, leaf.z) == Blocks.Glass);
 			world.SetBlock(x0, y + 1, z0, 0);
@@ -2565,8 +2573,13 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			if (inv.Survival)
 			{
 				int Pick(int held) { foreach (var dr in drops.All.ToArray()) drops.Remove(dr); inv.SetSlot(inv.Selected, held); for (int k = 0; k < 80; k++) { world.SetBlock(x0 + 12, y, z0, cl); player.Pos = new Vector3(x0 + 12.5f, y + 1.2f, z0 + 0.5f); Break(); } return Dropped(cherries); }
-				int byHand = Pick(0), byHoe = Pick(Blocks.Tools.First(t => Blocks.B[t].Tool == "hoe"));
-				Check($"Cherry Leaves: Cherries by hand now and then ({byHand} in 80), never with a hoe ({byHoe})", byHand is > 5 and < 40 && byHoe == 0);
+				// (Beta 0.1.6.5: only while the tree shows them, then 1 in 2: the clock to a minute in season and one out, then back)
+				double was = sky.Clock; long inM = -1, outM = -1;
+				for (long M = 0; M < 960 && (inM < 0 || outM < 0); M++) { sky.Clock = 60 * M + 30; if (world.FruitNow(cl, x0 + 12, z0)) { if (inM < 0) inM = M; } else if (outM < 0) outM = M; }
+				sky.Clock = 60 * inM + 30; int byHand = inM < 0 ? -1 : Pick(0), byHoe = inM < 0 ? -1 : Pick(Blocks.Tools.First(t => Blocks.B[t].Tool == "hoe"));
+				sky.Clock = 60 * outM + 30; int outSeason = outM < 0 ? -1 : Pick(0);
+				sky.Clock = was; world.FarmResync();
+				Check($"Cherry Leaves: Cherries by hand in season, about 1 in 2 ({byHand} in 80 on day {inM / 40}), never with a hoe ({byHoe}), none out of season ({outSeason} on day {outM / 40})", byHand is >= 25 and <= 55 && byHoe == 0 && outSeason == 0);
 				world.SetBlock(x0 + 12, y, z0, 0);
 			}
 			Check("the woods' logs are logs (felling, the axe), lying ones too", Blocks.IsLogBlock(DataKeys.IdOf("redwood_log")) && Blocks.IsLogBlock(DataKeys.IdOf("redwood_log#axis=2")) && Blocks.IsLogBlock(DataKeys.IdOf("dead_log"))
@@ -3976,7 +3989,8 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			}
 			if (menuOpen || pauseMenu.Visible || AnyPanel || dead) return;
 			if (k.PhysicalKeycode == Key.M) { settings.Muted = !settings.Muted; ApplySettings(); ShowNote(settings.Muted ? "Sound off" : "Sound on"); }
-			else if (k.PhysicalKeycode == Key.T && locked) sky.Clock += Nums.N.CLOCK.skip;   // skip ahead 1/8 of a day (5 minutes)
+			else if (k.PhysicalKeycode == Key.T && locked && !inv.Survival)   // (Beta 0.1.6.5: creative only) skip ahead 1/8 of a day (5 minutes)
+			{ if (netClient) hostConn?.Send(new Dictionary<string, object> { ["t"] = "skip" }); else sky.Clock += Nums.N.CLOCK.skip; }   // (a friend's: the host's next tick brings it)
 			else if (k.PhysicalKeycode == Key.F && locked && inv.Survival) SwapOffhand();   // survival: swap the offhand item with your hand
 			else if (k.PhysicalKeycode == Key.F && locked) { player.Flying = !player.Flying; player.Vel.Y = 0; }
 			else if (k.PhysicalKeycode == Key.R && invOpen) { if (tipSlot != null && GodotObject.IsInstanceValid(tipSlot) && tipSlot.IsVisibleInTree() && tipSlot.ShownId != 0) ShowHowTo(tipSlot.ShownId); }   // R over an item: how to make it
