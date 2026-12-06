@@ -89,6 +89,20 @@ public sealed class Weather
 	public Reading AtMinute(double x, double z, long m) => AtCell((int)FDiv((long)Math.Floor(x), cell), (int)FDiv((long)Math.Floor(z), cell), m);
 	public long DriftX(long m) => FDiv((long)N.drift[0] * 60 * m, 16);
 	public long DriftZ(long m) => FDiv((long)N.drift[1] * 60 * m, 16);
+	// (Beta 0.1.7.0) the warmth alone, AtCell's tn to the bit, for winter (the snow's resets, freezing, icicles), and the cell's
+	// half of the world (the place of its centre, as AtCell takes it)
+	public long TnAt(int cx, int cz, long M)
+	{
+		cx = Math.Clamp(cx, 0, ncx - 1); cz = Math.Clamp(cz, 0, ncz - 1);
+		var c = Climate(cx, cz);
+		int bz = cell * cz + cell / 2;
+		var (k, south) = Sky.PlaceOf(earth, bz, wz);
+		long s = Sky.S1024(60.0 * M, south);
+		int part = Sky.PartOf(Sky.Fraction(60.0 * M, k, south));
+		return c.t0 + FDiv(c.sw * s, 1024) + N.daySwing[part];
+	}
+	public bool SouthOf(int cz) { cz = Math.Clamp(cz, 0, ncz - 1); return Sky.PlaceOf(earth, cell * cz + cell / 2, wz).south; }
+	public (int cx, int cz) ClampCell(int cx, int cz) => (Math.Clamp(cx, 0, ncx - 1), Math.Clamp(cz, 0, ncz - 1));
 	public Reading AtCell(int cx, int cz, long M)
 	{
 		cx = Math.Clamp(cx, 0, ncx - 1); cz = Math.Clamp(cz, 0, ncz - 1);

@@ -51,7 +51,7 @@ public static partial class Blocks
 		Crop = r.crop, Stage = r.stage, Top = r.top,
 		Bag = r.bag, Full = r.full != null ? pics(new[] { r.full })[0] : -1,
 		Stack = r.stack, Live = r.live, Frames = r.frames != null ? pics(r.frames) : null,
-		Earthlike = r.earthlike, Falls = r.falls, Tint = r.tint, Water = r.water, In = r.@in, Flow = r.flow ?? -1, Pace = r.pace,
+		Earthlike = r.earthlike, Falls = r.falls, NoDrop = r.noDrop, Tint = r.tint, Water = r.water, In = r.@in, Flow = r.flow ?? -1, Pace = r.pace,
 		Season = SeasonLook.SeasonCode(r.season), Bloom = r.bloom, Straw = r.straw, LitterTop = r.litter,
 	};
 	// the key a row goes by: DataKeys' rules, from the block it makes (a flat block is "#placed" when its drop is the item of the

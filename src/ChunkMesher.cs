@@ -107,12 +107,12 @@ public partial class ChunkMesher
 
 	readonly World W;
 	public ChunkMesher(World w) { W = w; }
-	int Occ(int x, int y, int z) { int b = W.GetBlock(x, y, z); return b != 0 && !Blocks.B[b].Transparent ? 1 : 0; }
+	int Occ(int x, int y, int z) { int b = W.See(x, y, z); return b != 0 && !Blocks.B[b].Transparent ? 1 : 0; }
 
 	public (Part solid, Part water) Build(int cx, int cy, int cz)
 	{
 		var P = new Part(); var Wt = new Part();
-		int y0 = cy * World.CS, top = Math.Min(y0 + World.CS, W.ChunkTop[cz * World.NCX + cx]);   // (nothing above the column's highest block)
+		int y0 = cy * World.CS, top = Math.Min(y0 + World.CS, Math.Max(W.ChunkTop[cz * World.NCX + cx], W.WinterTop(cx, cz) + 1));   // (Beta 0.1.7.0: and worked-out snow)   // (nothing above the column's highest block)
 		bool anyLight = W.LightMap.Count > 0;
 		var sky = new Dictionary<long, float>();
 		var p = new int[3]; var q = new int[3]; var ao = new int[4];
@@ -121,7 +121,7 @@ public partial class ChunkMesher
 		var white = new Color(1, 1, 1);
 		for (int y = y0; y < top; y++) for (int z = cz * World.CS; z < cz * World.CS + World.CS; z++) for (int x = cx * World.CS; x < cx * World.CS + World.CS; x++)
 		{
-			int id = W.Blocks.Get(x, y, z);
+			int id = W.See(x, y, z);   // (Beta 0.1.7.0: worked-out snow, ice and icicles drawn as the blocks they are)
 			if (id == 0) continue;
 			var b = Blocks.B[id];
 			if (b.Snowed > 0 && b.Shape is "torch" or "plant" or "flat")
@@ -140,7 +140,7 @@ public partial class ChunkMesher
 				}
 				continue;
 			}
-			if (b.Shape == "plant") { AddPlant(x, y, z, b, P, anyLight, sky); continue; }
+			if (b.Shape == "plant") { AddPlant(x, y, z, b, P, anyLight, sky, id == World.Icicle && W.IcicleStage(x, y, z) == 1); continue; }
 			if (b.Shape == "fence") { AddFence(x, y, z, b, P, anyLight, sky); continue; }
 			if (b.Liquid) { AddWater(x, y, z, id, Wt, anyLight, sky); continue; }
 			if (Blocks.IsPieces(id)) { AddPieces(x, y, z, P, anyLight, sky, TintAt); if (id == Blocks.SnowyPieces) AddSnowUnder(x, y, z, P, anyLight, sky); continue; }
@@ -155,7 +155,7 @@ public partial class ChunkMesher
 			float h = b.Shape == "snow" ? b.Layers / 8f : 1;   // (snow: only as deep as its layers)
 			foreach (var f in Faces)
 			{
-				int n = W.GetBlock(x + f.Dir[0], y + f.Dir[1], z + f.Dir[2]);
+				int n = W.See(x + f.Dir[0], y + f.Dir[1], z + f.Dir[2]);
 				if ((h == 1 || f.Dir[1] <= 0) && n != 0 && (n == id || !Blocks.B[n].Transparent || (id == Blocks.Snow && f.Dir[1] == 0 && Blocks.SnowIn(n) > 0 && !Blocks.IsPieces(n)))) continue;   // (one layer of snow next to a torch or flower in snow: the snow carries on)
 				// a lying log: its ends (the top picture) face along its axis, and its bark is turned to run that way
 				int tile = b.Axis == 0 ? f.Dir[1] > 0 ? b.T[1] : f.Dir[1] < 0 ? b.T[2] : b.Front != null && f.Dir[0] == b.Front[0] && f.Dir[2] == b.Front[1] ? b.T[3] : b.T[0]
@@ -364,7 +364,8 @@ public partial class ChunkMesher
 	}
 	// a plant (a flower): its picture twice, standing up and crossed like an X, seen from both sides.
 	// Nudged a little off-centre at random (always the same for the same spot) so a patch doesn't look like a grid.
-	void AddPlant(int x, int y, int z, BlockDef b, Part P, bool anyLight, Dictionary<long, float> sky)
+	// (Beta 0.1.7.0: a short icicle is the picture's lower half in the block's top half, as if just coming out of the roof)
+	void AddPlant(int x, int y, int z, BlockDef b, Part P, bool anyLight, Dictionary<long, float> sky, bool shortIcicle = false)
 	{
 		float light = anyLight ? World.LightCurve(W.LightAt(x, y, z)) : 0, s = W.SkyExposure(x, y, z, sky);
 		float ox = (float)(W.Gen.Hash(x, z, y + 777) - 0.5) * 0.3f, oz = (float)(W.Gen.Hash(x, z, y + 999) - 0.5) * 0.3f, r = 0.45f;
@@ -376,7 +377,8 @@ public partial class ChunkMesher
 			foreach (var (u, v) in new[] { (0, 0), (1, 0), (0, 1), (1, 1) })
 			{
 				float d = (u - 0.5f) * 2 * r * MathF.Sqrt(0.5f) * 1.4f;
-				P.V(x + 0.5f + ox + d * ax, y + v, z + 0.5f + oz + d * az, Atlas.UV(tile, u, v), 0.9f, light, s);
+				float vy = shortIcicle ? 0.5f + 0.5f * v : v, tv = shortIcicle ? 0.5f * v : v;
+				P.V(x + 0.5f + ox + d * ax, y + vy, z + 0.5f + oz + d * az, Atlas.UV(tile, u, tv), 0.9f, light, s);
 			}
 			P.Quad(bas); P.Ind.Add(bas); P.Ind.Add(bas + 1); P.Ind.Add(bas + 2); P.Ind.Add(bas + 2); P.Ind.Add(bas + 1); P.Ind.Add(bas + 3);   // both sides
 		}

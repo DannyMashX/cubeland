@@ -22,12 +22,13 @@ public class Peer
 	public event Action<DataConnection> OnConnection;
 	public event Action OnDisconnected;
 
-	readonly WebSocketPeer ws = new();
+	WebSocketPeer ws = new();   // (a reconnect opens a new one)
+	readonly string url;        // (the server address with this game's id and token: a reconnect uses the same, so the id comes back)
 	readonly Godot.Collections.Dictionary config;
 	readonly Dictionary<string, DataConnection> conns = new();          // connection id -> connection
 	readonly Dictionary<string, List<JsonObject>> lost = new();          // messages for connections that don't exist yet
 	double heartbeat;
-	bool wsOpened;
+	bool wsOpened, serverGone;   // (serverGone: the server link closed after it was open: the games already linked carry on)
 
 	// iceServers: [{urls, username, credential}] (STUN and the relay server)
 	public Peer(string id, IEnumerable<(string[] urls, string user, string pass)> iceServers)
@@ -45,7 +46,8 @@ public class Peer
 		}
 		config = new Godot.Collections.Dictionary { ["iceServers"] = list };
 		string token = Convert(Random.Shared.NextInt64(), 36);
-		var err = ws.ConnectToUrl($"wss://{Host}:443/peerjs?key=peerjs&id={Uri.EscapeDataString(Id)}&token={token}&version={Version}");
+		url = $"wss://{Host}:443/peerjs?key=peerjs&id={Uri.EscapeDataString(Id)}&token={token}&version={Version}";
+		var err = ws.ConnectToUrl(url);
 		if (err != Error.Ok) Fail("network", "Couldn't reach the multiplayer server.");
 	}
 	static string Convert(long v, int b) { v = Math.Abs(v); const string c = "0123456789abcdefghijklmnopqrstuvwxyz"; var s = ""; do { s = c[(int)(v % b)] + s; v /= b; } while (v > 0); return s; }
@@ -69,7 +71,7 @@ public class Peer
 	public void Poll(double dt)
 	{
 		if (Destroyed) return;
-		ws.Poll();
+		if (!serverGone) ws.Poll();
 		var st = ws.GetReadyState();
 		if (st == WebSocketPeer.State.Open)
 		{
@@ -82,13 +84,12 @@ public class Peer
 				catch (Exception e) { GD.PrintErr("multiplayer: bad server message: " + e.Message); }
 			}
 		}
-		else if (st == WebSocketPeer.State.Closed)
+		else if (st == WebSocketPeer.State.Closed && !serverGone)
 		{
 			bool was = Open || wsOpened;
 			Open = false;
-			if (was) OnDisconnected?.Invoke();
-			else Fail("network", "Couldn't reach the multiplayer server.");
-			Destroyed = true;
+			if (was) { serverGone = true; OnDisconnected?.Invoke(); }   // (Beta 0.1.7.0: it no longer stops the links to other games)
+			else { Fail("network", "Couldn't reach the multiplayer server."); Destroyed = true; }
 		}
 		foreach (var c in conns.Values.ToArray()) c.Poll();
 	}
@@ -127,6 +128,17 @@ public class Peer
 			}
 		}
 	}
+
+	// (Beta 0.1.7.0) after the server link was lost: open it again with the same id and token, as PeerJS's reconnect(); the links to
+	// other games carry on meanwhile. If it doesn't open, OnDisconnected comes again (the game tries again later)
+	public void Reconnect()
+	{
+		if (Destroyed || !serverGone) return;
+		ws = new WebSocketPeer(); heartbeat = 0; serverGone = false;
+		ws.ConnectToUrl(url);
+	}
+	public void TestDropServer() { if (!Destroyed) ws.Close(); }   // (test, --droptest: as if the server went away)
+	public int ServerState => (int)ws.GetReadyState();   // (test: the server link, 0 connecting, 1 open, 2 closing, 3 closed)
 
 	public void Destroy()
 	{

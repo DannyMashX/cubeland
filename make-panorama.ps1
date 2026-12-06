@@ -5,10 +5,13 @@
 #
 #   .\make-panorama.ps1 -Seed pumpkin -At 503.5,80,170.5
 #   .\make-panorama.ps1 -Earth -Size 1024 -Seed 777 -At 515.5,400,513.5
+#   .\make-panorama.ps1 -Earth -Size 1024 -Seed 777 -At 368.5,334,190.5 -Day 23 -Time 0.25   (a winter day, Beta 0.1.7.0)
 #
 #   -Seed   the world's seed, as you'd type it when making a world (text or a number)
 #   -At     where the camera stands: x,y,z (pick y a little above the ground, so you can see out over things)
-#   -Time   the time of day (0.3 = morning sun, 0.5 = noon)
+#   -Time   the time of day (0 = sunrise, 0.25 = noon, 0.5 = sunset, 0.75 = midnight; 0.3 if left out)
+#   -Day    the game day (0 = the first day of spring; a year is 24 days, winter is days 18-23 in the north), so the season,
+#           weather, snow and ice are that day's; left out, the world's first day
 #   -Small  grow a 640 x 640 world instead of a 1280 x 1280 one (Biomes)
 #   -Earth  an Earthlike world instead (its sea is at y 320), -Size 1024 or 2048 across (2048 if left out)
 #   -Stay   how many seconds to let the land grow first (8; 30 for Earthlike, whose land grows round the camera)
@@ -18,6 +21,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Seed,
   [Parameter(Mandatory = $true)][string[]]$At,
   [double]$Time = 0.3,
+  [int]$Day = -1,
   [switch]$Small,
   [switch]$Earth,
   [int]$Size = 2048,
@@ -52,6 +56,7 @@ if ($Stay -le 0) { $Stay = if ($Earth) { 30 } else { 8 } }
 $kind = if ($Earth) { @('--earth', "--size=$Size") } else { @('--biomes') }
 $args2 = @('--path', $root, '--', "--seed=$n") + $kind + @('--play', "--at=$At,0,0", "--time=$($Time.ToString($culture))", "--stay=$Stay", "--shot=$tmp\shot.png", "--panorama=$out")
 if ($Small -and -not $Earth) { $args2 += '--small' }
+if ($Day -ge 0) { $args2 += "--day=$Day" }
 try { $log = & $Godot @args2 2>&1 | Out-String } finally { $env:APPDATA = $oldAppData }
 if ($log -notmatch 'panorama saved') { Write-Host $log; throw 'The panorama was not taken (see above).' }
 

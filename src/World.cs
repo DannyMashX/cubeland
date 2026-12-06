@@ -228,8 +228,17 @@ public partial class World
 		if (x < 0 || z < 0 || x >= WX || z >= WZ || y < 0) return true;   // invisible walls at the world's edge
 		if (y >= WY) return false;
 		if (Lazy && !Blocks.Grown(x >> 4, z >> 4)) return true;   // (gen 4: and at the land not grown yet)
-		int b = Blocks.Get(x, y, z);
+		int b = See(x, y, z);   // (Beta 0.1.7.0: the worked-out snow, ice and icicles too)
 		return b != 0 && !Cubeland.Blocks.B[b].NoCollide && !(Cubeland.Blocks.B[b].Shape == "door" && Cubeland.Blocks.B[b].Open == 1);   // (an open door can be walked past)
+	}
+	// (Beta 0.1.7.0) as Solid, but mobs wade through worked-out snow (they stand on the ground under it)
+	public bool MobSolid(int x, int y, int z)
+	{
+		if (x < 0 || z < 0 || x >= WX || z >= WZ || y < 0) return true;
+		if (y >= WY) return false;
+		if (Lazy && !Blocks.Grown(x >> 4, z >> 4)) return true;
+		int b = See(x, y, z); if (b >= Cubeland.Blocks.Snow && b < Cubeland.Blocks.SnowBlock && WorkedOut(x, y, z)) b = Blocks.Get(x, y, z);
+		return b != 0 && !Cubeland.Blocks.B[b].NoCollide && !(Cubeland.Blocks.B[b].Shape == "door" && Cubeland.Blocks.B[b].Open == 1);
 	}
 	// the block at a spot on the half-block grid (2x the world position): a piece, or the whole block there
 	public int SubBlock(int X, int Y, int Z)
@@ -404,6 +413,7 @@ public partial class World
 		ChunkTop[k] = Math.Min(WY, top);
 		RainForgetChunk(cx, cz);
 		FarmInstall(cx, cz);   // (Beta 0.1.6.5: its farm back in the lists, queued to catch up)
+		WinterTouchColumn(cx, cz);   // (Beta 0.1.7.0)
 		var dirty = ColumnChunks(cx, cz, true);
 		if (torch) Relight(dirty);
 		ChunksChanged?.Invoke(dirty);
@@ -413,6 +423,7 @@ public partial class World
 	{
 		if (!Lazy || !Blocks.Grown(cx, cz)) return;
 		FarmRelease(cx, cz);   // (Beta 0.1.6.5: its farm waits, keeping the last minute it was stepped)
+		WinterColumnGone(cx, cz);   // (Beta 0.1.7.0)
 		var dirty = ColumnChunks(cx, cz, false);
 		Blocks.DropColumn(cx, cz);
 		int k = cz * NCX + cx; ChunkTop[k] = 0;
@@ -435,6 +446,7 @@ public partial class World
 	{
 		if (!Inside(x, y, z)) return;
 		long i = Idx(x, y, z); int old = Blocks.Get(x, y, z);
+		if (wcols != null && old != id) WinterBeforeEdit(x, y, z, old, id);   // (Beta 0.1.7.0: an icicle under it may fall)
 		Blocks.Set(x, y, z, id);
 		Edits[i] = id; NoteEdit(i); Grown.Remove(i);   // (changed: no longer as a sapling grew it)
 		if (!Cubeland.Blocks.IsPieces(id)) PieceMap.Remove(i);
@@ -473,6 +485,7 @@ public partial class World
 		ChunksChanged?.Invoke(dirty);
 		WakeWater(x, y, z);
 		WakeFall(x, y, z);
+		WinterEdited(x, y, z);   // (Beta 0.1.7.0: the snow, ice and icicles round it worked out again; what showed on, in or under it goes at once)
 	}
 
 	// the chunks round (x, y, z) drawn again (nothing changed in the world: a door that's finished swinging)
@@ -516,6 +529,7 @@ public partial class World
 			SkyTop[c] = (short)ComputeSkyTop(x, z, WY - 1);   // (from the top: something built higher than the land grew is a roof too)
 			int y = WY - 1; while (y > 0 && Blocks.Get(x, y, z) == 0) y--; Heights[c] = y;
 			RainForget(c);
+			WinterTouch(x, z);   // (Beta 0.1.7.0: a welcome's edits, if winter was already showing)
 		}
 		if (Torches.Count > 0) Relight(new HashSet<int>());
 	}
@@ -628,6 +642,7 @@ public partial class World
 			WakeWater(x, y, z);
 			WakeFall(x, y, z);
 			BlockChanged?.Invoke(i, -1, id, 1);
+			WinterEdited(x, y, z);
 		}
 		if (dirty.Count > 0) ChunksChanged?.Invoke(dirty);
 	}
@@ -645,9 +660,10 @@ public partial class World
 		}
 		int above = GetBlock(x, y + 1, z);
 		if (Cubeland.Blocks.IsTorch(above) && Cubeland.Blocks.B[above].Wall == null) Fall(x, y + 1, z, above);
-		else if (Cubeland.Blocks.Get(above)?.Shape is "flat" or "plant") { Drop?.Invoke(dropFor(above), x, y + 1, z); Snowballs(x, y + 1, z, Cubeland.Blocks.SnowIn(above)); SetBlock(x, y + 1, z, 0); }   // (a rock lying on it, or a flower growing in it)
+		else if (above != Icicle && Cubeland.Blocks.Get(above)?.Shape is "flat" or "plant") { Drop?.Invoke(dropFor(above), x, y + 1, z); Snowballs(x, y + 1, z, Cubeland.Blocks.SnowIn(above)); SetBlock(x, y + 1, z, 0); }   // (a rock lying on it, or a flower growing in it)
 		else if (Cubeland.Blocks.SnowIn(above) > 0 && !Cubeland.Blocks.IsPieces(above)) { Snowballs(x, y + 1, z, 1); SetBlock(x, y + 1, z, Cubeland.Blocks.Plain(above)); }   // (the snow round a wall torch, stairs or the Cutter, with nothing under it now)
 		if (Cubeland.Blocks.IsSnow(above)) { Snowballs(x, y + 1, z, Cubeland.Blocks.B[above].Layers); SetBlock(x, y + 1, z, 0); }   // (snow lying on it)
+		if (y > 0 && Blocks.Get(x, y - 1, z) == Icicle && !Holds(GetBlock(x, y, z))) SetBlock(x, y - 1, z, 0);   // (Beta 0.1.7.0: an icicle hanging from it comes off)
 		foreach (var s in Sides)
 		{
 			int n = GetBlock(x + s[0], y, z + s[1]);

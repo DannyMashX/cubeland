@@ -189,6 +189,14 @@ public partial class Main
 		}
 		applying = false;
 	}
+	// (Beta 0.1.7.0) a mark made here goes to everyone (the host's) or to the host (a friend's)
+	static Dictionary<string, object> WxMarkMsg(long i, int k, long m) => new() { ["t"] = "wxmark", ["i"] = i, ["k"] = (long)k, ["M"] = m };
+	void SendWxMark(long i, int k, long m)
+	{
+		Flush();   // (the block changes waiting go first: a dug land snow's edit gets there before its mark)
+		if (hosting) foreach (var f in friends.Values) f.conn.Send(WxMarkMsg(i, k, m));
+		else if (netClient) hostConn?.Send(WxMarkMsg(i, k, m));
+	}
 	void Flush()
 	{
 		if (pending.Count == 0) return;
@@ -215,16 +223,18 @@ public partial class Main
 		p.OnOpen += () => { hosting = true; netCode = code; NetStatus(""); RefreshNetUi(); GD.Print("net: hosting, code " + code); };
 		p.OnError += (type, msg) =>
 		{
-			if (type == "unavailable-id") { p.Destroy(); peer = null; Host(); }   // that code is taken: pick another
+			if (type == "unavailable-id" && !hosting) { p.Destroy(); peer = null; Host(); }   // that code is taken: pick another (once hosting, a reconnect's errors don't end the game)
 			else if (!hosting) { p.Destroy(); peer = null; NetStatus("Couldn't start multiplayer. Are you online?"); }
 		};
-		p.OnDisconnected += () => { if (hosting) { NetStatus("Lost the multiplayer server. Friends already here can keep playing."); } };
+		p.OnDisconnected += () => { if (hosting) { NetStatus("Lost the multiplayer server. Friends already here can keep playing."); ReconnectSoon(p); } };
 		p.OnConnection += conn =>
 		{
 			conn.OnData += d => { try { HostGot(conn, d as Dictionary<string, object>); } catch (Exception e) { GD.PrintErr(e); } };
 			conn.OnClose += () => DropFriend(conn.PeerId);
 		};
 	}
+	// (Beta 0.1.7.0) a host that lost the server tries to get back on it (with the same code) every 2 s; back on, OnOpen says so
+	void ReconnectSoon(Peer p) => GetTree().CreateTimer(2).Timeout += () => { if (peer == p && hosting) p.Reconnect(); };
 	void StopHosting()
 	{
 		foreach (var id in friends.Keys.ToArray()) DropFriend(id);
@@ -262,6 +272,7 @@ public partial class Main
 			var pcs = new List<object>(); foreach (var (i, a) in world.PieceMap) { pcs.Add(i); foreach (var v in a) pcs.Add(v); }
 			var wm = new Dictionary<string, object> { ["t"] = "welcome", ["id"] = conn.PeerId };
 			PutBlockList(wm, world.Edits, Idx8);
+			wm["wxmarks"] = world.WinterMarks().Select(m => (object)new List<object> { m.i, (long)m.k, m.m }).ToList();   // (Beta 0.1.7.0)
 			wm["pieces"] = pcs; wm["pg"] = World.GroupMul; wm["time"] = sky.TimeOfDay; wm["clock"] = sky.Clock; wm["x"] = player.Pos.X + 1; wm["y"] = player.Pos.Y; wm["z"] = player.Pos.Z; wm["yaw"] = player.Yaw;
 			if (Idx8) wm["i8"] = true;
 			conn.Send(wm);
@@ -284,7 +295,13 @@ public partial class Main
 			var m = mobList.FirstOrDefault(m => m.K == d.I("k") && m.Dead == 0);
 			if (m != null && others.TryGetValue(conn.PeerId, out var o)) HitMob(m, new Vector3(o.X, o.Y, o.Z));
 		}
-		else if (t == "skip") { if (!Survival) sky.Clock += Nums.N.CLOCK.skip; }   // (Beta 0.1.6.5: a friend's T, in a creative world only, the same as yours)
+		else if (t == "skip") { if (!Survival) sky.Clock += Nums.N.CLOCK.skip; }
+		else if (t == "wxmark")
+		{   // (Beta 0.1.7.0) a friend dug weather snow, or broke worked-out ice or an icicle: the mark here, and passed on to the others
+			long wi = (long)d.Db("i"), wm = (long)d.Db("M"); int wk = d.I("k");
+			world.AddWinterMark(wi, wk, wm, false);
+			foreach (var (fid, o) in friends) if (fid != conn.PeerId) o.conn.Send(WxMarkMsg(wi, wk, wm));
+		}   // (Beta 0.1.6.5: a friend's T, in a creative world only, the same as yours)
 		else if (t == "throw" && d.I("id") == Blocks.Snowball)
 		{   // a friend threw a Snowball: this game moves it
 			var at = new Vector3(d.F("x"), d.F("y"), d.F("z")); var v = new Vector3(d.F("vx"), d.F("vy"), d.F("vz"));
@@ -386,7 +403,11 @@ public partial class Main
 		};
 		lastHeard = Now;
 	}
-	void GiveUp(string text) { if (netLeft || !IsInsideTree()) return; Ask(text, LeaveGame); onCancel = LeaveGame; Unlock(); netLeft = true; }
+	void GiveUp(string text)
+	{
+		if (netLeft || !IsInsideTree()) return; Ask(text, LeaveGame); onCancel = LeaveGame; Unlock(); netLeft = true;
+		if (TestRun && OS.GetCmdlineUserArgs().Contains("--autoleave")) { GD.Print("net: gave up: " + text); Callable.From(LeaveGame).CallDeferred(); }   // (test: OK pressed)
+	}
 	void HostGone()
 	{
 		if (netLeft) return;
@@ -409,6 +430,7 @@ public partial class Main
 		string t = d.S("t");
 		if (t == "refuse") GiveUp(d.S("why"));
 		else if (t == "welcome") { if (ready) ApplyWelcome(d); else earlyWelcome = d; }
+		else if (t == "wxmark" && welcomed) world.AddWinterMark((long)d.Db("i"), d.I("k"), (long)d.Db("M"), false);   // (Beta 0.1.7.0)
 		else if (t == "tick" && welcomed)
 		{
 			if (d.ContainsKey("clock")) sky.Clock = d.Db("clock"); else sky.TimeOfDay = d.F("time");   // (the host's clock; friends follow it)
@@ -559,6 +581,8 @@ public partial class Main
 		ApplyNetPieces(Longs(d.L("pieces")), d.TryGetValue("pg", out var pgv) && pgv != null ? (int)BinaryPack.Num(pgv) : World.OldGroupMul);
 		var (idxs, ids) = GetBlockList(d);
 		world.ApplyEdits(idxs, ids);
+		if (d.L("wxmarks") is { } wx)   // (Beta 0.1.7.0: the marks as they stand)
+			foreach (var o in wx) if (o is List<object> e && e.Count == 3) world.AddWinterMark((long)BinaryPack.Num(e[0]), (int)BinaryPack.Num(e[1]), (long)BinaryPack.Num(e[2]), false);
 		var dirtyNow = new HashSet<int>();
 		foreach (long i in idxs) { var (x, y, z) = World.FromIdx(i); World.MarkDirty(x, y, z, dirtyNow); }
 		lock (dirty) foreach (int c in dirtyNow) dirty.Add(c);

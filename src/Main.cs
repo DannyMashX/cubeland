@@ -36,6 +36,7 @@ public partial class Main : Node3D
 
 	public override void _Ready()
 	{
+		World.PlayThread = System.Environment.CurrentManagedThreadId;   // (Beta 0.1.7.0: the winter reader works edited columns out on this thread)
 		DisplayServer.WindowSetTitle($"{Title} {Version}");
 		// a test run's window doesn't take the focus (from here on: Windows may still bring it up when it opens) and never
 		// touches the real pointer (see TestRun)
@@ -642,6 +643,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		inv = new Inventory(current.Survival);
 		drops = new Drops(); AddChild(drops); drops.Init(world, player, inv); drops.DayTint = () => sky.DayTint; drops.HeldLight = HeldLightAt;
 		falling = new Falling { Client = netClient }; AddChild(falling); falling.Init(world, Collect, DropFor); falling.DayTint = () => sky.DayTint; falling.HeldLight = HeldLightAt;
+		world.IcicleFalls = falling.AddIcicle; falling.IcicleHits = IcicleHits; world.MarkMade = SendWxMark;   // (Beta 0.1.7.0)
 		kilns = new Kilns(world) { Survival = inv.Survival };
 		world.Drop = Collect;
 		world.NoWater = netClient;   // (in a joined game the host's game runs the water)
@@ -799,8 +801,12 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			var open = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--open="));
 			if (open == "--open=worlds" && !worldsPanel.Visible) { ShowWorlds(true); menuShotTimer = 0; return; }
 			if (open == "--open=multi" && !multiPanel.Visible) { multiPanel.Visible = true; Host(); menuShotTimer = 0; return; }
-			GetViewport().GetTexture().GetImage().SavePng(shot[7..]);
-			GD.Print("shot saved (main menu, no world)");
+			if (open == "--open=credits" && !creditsPanel.Visible) { ShowCredits(); if (OS.GetCmdlineUserArgs().Contains("--creditscheck")) CreditsCheck(); menuShotTimer = 0; return; }   // (Beta 0.1.7.0)
+			if (open == "--open=licenses" && licensesPanel?.Visible != true) { ShowLicenses(); menuShotTimer = 0; return; }
+			if (open is "--open=credits" or "--open=licenses" && ArgInt("--scroll=", 0) is int sc and > 0 && (open == "--open=credits" ? creditsScroll : licensesScroll) is { } sv && sv.ScrollVertical != Math.Min(sc, (int)sv.GetVScrollBar().MaxValue - (int)sv.Size.Y))
+			{ sv.ScrollVertical = sc; menuShotTimer = 1.0f; return; }
+			if (GetViewport().GetTexture().GetImage() is { } img) { img.SavePng(shot[7..]); GD.Print("shot saved (main menu, no world)"); }
+			else GD.Print("shot skipped (main menu, no window)");
 			GetTree().Quit();
 		}
 	}
@@ -1393,6 +1399,12 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		if (args.Contains("--catchuptest") && !catchUpTested && !menuOpen && shotTimer > 0.3f) CatchUpTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--skiptest") && !skipTested && !menuOpen && shotTimer > 0.3f) SkipTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--wintertest") && !winterTested && !menuOpen && inv.Survival && shotTimer > 0.3f) WinterTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
+		if (args.Contains("--winterplay")) WinterPlayTick();   // (test, Beta 0.1.7.0: Main.WinterPlay.cs)
+		if (args.Contains("--winterlines")) WinterLinesTick();   // (test, Beta 0.1.7.0: Main.WinterLines.cs)
+		if (args.Any(a => a.StartsWith("--mixwinter"))) MixWinterTick();   // (test, Beta 0.1.7.0: Main.MixWinter.cs)
+		if (args.Any(a => a.StartsWith("--droptest="))) DropTestTick();   // (test, Beta 0.1.7.0: Main.DropTest.cs)
+		if (args.Any(a => a.StartsWith("--serverdrop="))) ServerDropTick();   // (test, Beta 0.1.7.0: Main.ServerDrop.cs)
+		if (args.Any(a => a.StartsWith("--gobackice="))) GoBackIceTick();   // (test, Beta 0.1.7.0: Main.GoBackIce.cs)
 		if (!farmSaveTested && !menuOpen && shotTimer > 0.3f && args.Any(a => a.StartsWith("--farmsavetest="))) FarmSaveTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--mixfarm") && !menuOpen && shotTimer > 0.3f) MixFarm();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--earthlife") && !earthLifeTested && !menuOpen && shotTimer > 0.3f)
@@ -1939,6 +1951,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			foreach (var m in mobList.ToArray()) RemoveMob(m);
 			// ---- ducks: a grown duck in water near wet soil speeds its crops; ashore, it heads for water ----
 			for (int dx = 10; dx <= 12; dx++) for (int dz = -1; dz <= 1; dz++) world.SetBlock(x0 + dx, y, z0 + dz, Blocks.Water);
+			if (world.Weather != null) for (int dx = 10; dx <= 12; dx++) for (int dz = -1; dz <= 1; dz++) world.AddWinterMark(World.Idx(x0 + dx, y, z0 + dz), 1, Cubeland.Weather.Minute(sky.Clock), false);   // (Beta 0.1.7.0: open water even if the pond would be frozen today)
 			world.SetBlock(x0 + 14, y, z0, Blocks.WetTilled); world.SetBlock(x0 + 20, y, z0, Blocks.WetTilled);
 			var duck = SpawnAnimal("duck", x0 + 11.5f, y + 0.2f, z0 + 0.5f);   // (floating: half a block under the surface) duck.Vx = duck.Vz = 0;
 			Check("a grown duck in the water helps wet soil within 4 (x1.25), not 9 away", DuckNear(World.Idx(x0 + 14, y, z0)) && !DuckNear(World.Idx(x0 + 20, y, z0)) && World.DuckRate == 1.25f);
@@ -3232,8 +3245,10 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			}
 		}
 		string open = args.FirstOrDefault(a => a.StartsWith("--open="));
-		if (open is "--open=worlds" or "--open=settings" or "--open=pause" or "--open=menu" or "--open=new")
+		if (open is "--open=worlds" or "--open=settings" or "--open=pause" or "--open=menu" or "--open=new" or "--open=credits" or "--open=licenses")
 		{
+			if (open == "--open=credits") { if (!creditsPanel.Visible) { ShowCredits(); if (args.Contains("--creditscheck")) CreditsCheck(); } creditsScroll.ScrollVertical = ArgInt("--scroll=", 0); }   // (Beta 0.1.7.0)
+			if (open == "--open=licenses") { if (licensesPanel?.Visible != true) ShowLicenses(); licensesScroll.ScrollVertical = ArgInt("--scroll=", 0); }
 			if (open == "--open=worlds" && !worldsPanel.Visible) ShowWorlds(true);
 			if (open == "--open=settings") { ShowSettings(true); if (ArgInt("--tab=", -1) >= 0) ShowSettingsTab(ArgInt("--tab=", 0)); }
 			if (open == "--open=new" && !whatsNewPanel.Visible) whatsNewPanel.Visible = true;
@@ -3854,6 +3869,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		Vector3 pos = new(hit.X, hit.Y, hit.Z), size = Vector3.One;
 		if (hit.Sub >= 0) { pos += new Vector3((hit.Sub & 1) * 0.5f, ((hit.Sub >> 1) & 1) * 0.5f, (hit.Sub >> 2) * 0.5f); size = new Vector3(0.5f, 0.5f, 0.5f); }
 		else if (Blocks.IsTorch(hit.Id)) { var bx = ChunkMesher.TorchGeo(hit.Id).Box; pos += new Vector3(bx[0], bx[1], bx[2]); size = new Vector3(bx[3] - bx[0], bx[4] - bx[1], bx[5] - bx[2]); }
+		else if (hit.Id == World.Icicle && world.IcicleStage(hit.X, hit.Y, hit.Z) == 1) { pos += new Vector3(0.2f, 0.5f, 0.2f); size = new Vector3(0.6f, 0.5f, 0.6f); }   // (Beta 0.1.7.0: a short icicle)
 		else if (Blocks.B[hit.Id].Box is { } bb) { pos += new Vector3(bb[0], bb[1], bb[2]); size = new Vector3(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]); }
 		outline.Transform = new Transform3D(Basis.Identity.Scaled(size), pos);
 	}
@@ -3980,7 +3996,9 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 			if (k.PhysicalKeycode == Key.Escape)
 			{   // Esc: closes whatever's open; while playing, pauses
 				if (confirm.Visible) return;
-				if (settingsPanel.Visible || worldsPanel.Visible || whatsNewPanel.Visible || multiPanel.Visible) { settingsPanel.Visible = whatsNewPanel.Visible = multiPanel.Visible = false; ShowWorlds(false); }
+				if (licensesPanel?.Visible == true) licensesPanel.Visible = false;   // (Beta 0.1.7.0)
+				else if (creditsPanel.Visible) creditsPanel.Visible = false;
+				else if (settingsPanel.Visible || worldsPanel.Visible || whatsNewPanel.Visible || multiPanel.Visible) { settingsPanel.Visible = whatsNewPanel.Visible = multiPanel.Visible = false; ShowWorlds(false); }
 				else if (howPanel?.Visible == true) howPanel.Visible = false;
 				else if (invOpen) CloseInventory();
 				else if (pauseMenu.Visible) Resume();

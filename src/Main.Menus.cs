@@ -148,6 +148,7 @@ public partial class Main
 		mm.AddChild(Btn("Skin", OpenSkinEditor));
 		mm.AddChild(Btn("Settings", () => ShowSettings(true)));
 		mm.AddChild(Btn("What's new", () => whatsNewPanel.Visible = true));
+		mm.AddChild(Btn("Credits", ShowCredits));   // (Beta 0.1.7.0: Main.Credits.cs)
 		mm.AddChild(Btn("Quit game", () => { SaveWorld(); GetTree().Quit(); }));
 		mm.AddChild(Centre(Text($"{Title} {Version}", 13, 0.75f)));
 
@@ -175,7 +176,7 @@ public partial class Main
 		quits.AddChild(discardBtn);
 		newerNote = Centre(Text("", 13)); newerNote.AddThemeColorOverride("font_color", new Color(1, 0.8f, 0.4f)); newerNote.AutowrapMode = TextServer.AutowrapMode.WordSmart; newerNote.CustomMinimumSize = new Vector2(420, 0); pm.AddChild(newerNote);
 
-		BuildSettings(); BuildWorlds(); BuildWhatsNew(); BuildMulti(); BuildSkinEditor();
+		BuildSettings(); BuildWorlds(); BuildWhatsNew(); BuildCredits(); BuildMulti(); BuildSkinEditor();
 		PlayerSkin.Changed += SkinChanged;
 		confirm = new ConfirmationDialog { Title = "CubeLand", OkButtonText = "OK", CancelButtonText = "Cancel" };
 		menuLayer.AddChild(confirm);
@@ -375,7 +376,7 @@ public partial class Main
 	}
 
 	// ---- moving between the screens ----
-	bool AnyPanel => settingsPanel.Visible || worldsPanel.Visible || whatsNewPanel.Visible || multiPanel.Visible || skinPanel.Visible;
+	bool AnyPanel => settingsPanel.Visible || worldsPanel.Visible || whatsNewPanel.Visible || creditsPanel.Visible || licensesPanel?.Visible == true || multiPanel.Visible || skinPanel.Visible;
 	void ShowMainMenu(bool open)
 	{
 		menuOpen = open; mainMenu.Visible = open;

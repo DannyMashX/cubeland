@@ -53,6 +53,7 @@ public class BlockDef
 	public int Hinge, Open, Half;  // a door as it stands: its hinge (0 left, 1 right, as you look at its front), open (0/1), half (0 bottom, 1 top)
 	public bool Earthlike;         // Earthlike's (data/blocks.json's EARTH_ tables): hidden until WorldGen.EarthlikeReady (see Shown)
 	public bool Falls, Tint, Water;   // it falls like Sand; it takes the climate's colour; a plant standing in still water
+	public bool NoDrop;               // (Beta 0.1.7.0) it gives nothing when broken, even from the inventory (the Icicle, Glacier Ice, Blue Ice)
 	public string In;              // an ore in a rock: the rock (its key's in= state)
 	public int Flow = -1, Pace;    // river water: the way it runs (0-7, 8 falling; -1: not river water) and its pace (0-2)
 	public BlockDef Copy() => (BlockDef)MemberwiseClone();

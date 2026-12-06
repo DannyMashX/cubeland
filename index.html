@@ -143,6 +143,22 @@
   #whatsnew .bottom a { color: #fff; font-size: var(--f1); opacity: .7; }
   #whatsnew button { font: inherit; font-size: var(--f1); color: #fff; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.5); border-radius: 5px; padding: 4px 16px; cursor: pointer; }
   #whatsnew button:hover { background: rgba(255,255,255,.25); }
+  #credits { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.6); z-index: 25; color: #fff; }
+  #credits .panel { background: rgba(30,30,34,.95); border: 2px solid rgba(255,255,255,.25); border-radius: 8px; padding: 16px 18px; width: min(520px, calc(var(--vw) - 32px)); max-height: calc(var(--vh) - 32px); overflow: auto; box-sizing: border-box; }
+  #credits h2 { margin: 0 0 10px; font-size: var(--f2); letter-spacing: 1px; }
+  #credits h3 { margin: 14px 0 4px; font-size: var(--f1); }
+  #credits ul { margin: 0; padding-left: 20px; font-size: var(--f1); line-height: 1.5; }
+  #credits .bottom { margin-top: 16px; display: flex; justify-content: space-between; align-items: center; }
+  #credits .bottom a { color: #fff; font-size: var(--f1); opacity: .7; }
+  #credits button { font: inherit; font-size: var(--f1); color: #fff; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.5); border-radius: 5px; padding: 4px 16px; cursor: pointer; }
+  #credits button:hover { background: rgba(255,255,255,.25); }
+  #credits h3 { color: #ffd27a; letter-spacing: 1px; }
+  #credits h4 { margin: 8px 0 2px; font-size: var(--f1); font-weight: 400; opacity: .75; }
+  #credits p { margin: 3px 0; font-size: var(--f1); line-height: 1.5; }
+  #credits ul ul { padding-left: 18px; }
+  /* the license texts: word for word (quote marks, the copyright sign), so in a plain font */
+  #credits pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.4; opacity: .85; margin: 2px 0 10px; }
+  #credits .bottom button + button { margin-left: 8px; }
   #worlds button, #settings button { font: inherit; font-size: var(--f1); color: #fff; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.5); border-radius: 5px; padding: 4px 12px; cursor: pointer; margin-left: 6px; }
   #worlds button:hover:not(:disabled), #settings button:hover { background: rgba(255,255,255,.25); }
   #settings { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.6); z-index: 20; color: #fff; }
@@ -188,15 +204,15 @@
   #multi button { font: inherit; font-size: var(--f1); color: #fff; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.5); border-radius: 5px; padding: 4px 12px; cursor: pointer; }
   #multi button:hover { background: rgba(255,255,255,.25); }
   /* buttons, text boxes and menu boxes drawn with your textures/gui/gui_atlas.png (turned on once the picture has loaded) */
-  .skinned :is(button, input:not([type=range]), select, .panel), .skinned :is(#overlay, #mainmenu, #settings, #worlds, #multi, #whatsnew, .new-world) :is(button, input:not([type=range]), select) {
+  .skinned :is(button, input:not([type=range]), select, .panel), .skinned :is(#overlay, #mainmenu, #settings, #worlds, #multi, #whatsnew, #credits, .new-world) :is(button, input:not([type=range]), select) {
     background: none; border-radius: 0; border: calc(2 * var(--px)) solid transparent;
     border-image: var(--btn) 2 fill stretch; image-rendering: pixelated;
   }
   .skinned :is(button:not(:disabled), input:not(:disabled):not([type=range]), select):is(:hover, :focus-visible),
-  .skinned :is(#overlay, #mainmenu, #settings, #worlds, #multi, #whatsnew, .new-world) :is(button:not(:disabled), input:not(:disabled):not([type=range]), select):is(:hover, :focus-visible) {
+  .skinned :is(#overlay, #mainmenu, #settings, #worlds, #multi, #whatsnew, #credits, .new-world) :is(button:not(:disabled), input:not(:disabled):not([type=range]), select):is(:hover, :focus-visible) {
     background: none; border-image-source: var(--btn-hover); outline: none;
   }
-  .skinned :is(#inventory, #bench, #furnace, #whatsnew, #worlds, #multi, #settings, #howto) .panel {
+  .skinned :is(#inventory, #bench, #furnace, #whatsnew, #credits, #worlds, #multi, #settings, #howto) .panel {
     background: none; border-radius: 0; border: calc(2 * var(--px)) solid transparent;
     border-image: var(--panel) 2 fill stretch; image-rendering: pixelated;
   }
@@ -216,7 +232,7 @@
   /* drop-down menus (like Creative / Survival): the browser's own look is turned off so the button picture shows,
      with a small arrow drawn on the right (on the .dropdown box around it, since the picture covers the menu's own
      background). The list that opens is the browser's, so it just gets dark colours. */
-  .skinned select:not([multiple]):not([size]), .skinned :is(#overlay, #mainmenu, #settings, #worlds, #multi, #whatsnew, .new-world) select:not([multiple]):not([size]) {
+  .skinned select:not([multiple]):not([size]), .skinned :is(#overlay, #mainmenu, #settings, #worlds, #multi, #whatsnew, #credits, .new-world) select:not([multiple]):not([size]) {
     -webkit-appearance: none; appearance: none; padding-right: 24px; cursor: pointer;
   }
   .dropdown { position: relative; display: inline-flex; }
@@ -448,7 +464,8 @@
     <button id="mm-skin">Skin</button>
     <button id="mm-settings">Settings</button>
     <button id="mm-whatsnew">What's new</button>
-    <p class="version-line">Version <span id="game-version"></span> &middot; <a id="versions-link" href="versions.html">All versions</a></p>
+    <button id="mm-credits">Credits</button>
+    <p class="version-line">Version <span id="game-version"></span> &middot; <a id="versions-link" href="versions.html">All versions</a> &middot; <a id="credits-link" href="credits.html">Credits</a></p>
   </div>
 </div>
 <!-- pause screen: shows when you press Esc (and when a world has just opened, before you click Play) -->
@@ -555,6 +572,15 @@
     <div class="bottom"><a id="whatsnew-all" href="versions.html">All versions</a> <button id="whatsnew-close">OK</button></div>
   </div>
 </div>
+<!-- credits (Beta 0.1.7.0): filled from CREDITS and LICENSE_TEXTS -->
+<div id="credits">
+  <div class="panel">
+    <h2>Credits</h2>
+    <div id="credits-text"></div>
+    <div id="credits-licenses" hidden></div>
+    <div class="bottom"><span></span><span><button id="credits-lic">License texts</button><button id="credits-close">OK</button></span></div>
+  </div>
+</div>
 <div id="worlds">
   <div class="panel">
     <h2>Singleplayer</h2>
@@ -605,7 +631,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- the ?v= number changes with every update (publish-update.ps1 sets it), so browsers fetch the new textures instead of an old saved copy -->
 <!-- (textures.js also holds the shared data files, data/*.json, as window.GAME_DATA: see build-textures.ps1) -->
-<script src="textures.js?v=beta-0.1.6.5"></script>
+<script src="textures.js?v=beta-0.1.7.0"></script>
 <!-- Earthlike worlds: the plan and the land drawing (the desktop version's C#, translated), run in a Worker (see Earthlike worlds) -->
 <script type="text/plain" id="earth-src">
 // (made by cs2js.py from the desktop plan code: do not edit by hand; fixes go in the translator or the overrides)
@@ -6059,7 +6085,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 // the very first were 26.11.14_1, _2, _3).
 // publish-update.bat sets this for you each time you publish (don't edit it by hand).
 // Every published version stays playable in versions/<folder>/ (see versions.html).
-const GAME_VERSION = 'Beta 0.1.6.5';
+const GAME_VERSION = 'Beta 0.1.7.0';
 // compare two versions: negative if a is older than b, 0 if the same, positive if a is newer.
 // The old date versions come first, then Alpha, then Beta, then any other name; within those, by the numbers.
 function compareVersions(a, b) {
@@ -6288,7 +6314,7 @@ const world = (() => {
   // nothing walks, falls or flows into land that isn't there yet), and it takes no blocks (their changes wait in edits); with
   // its shared info (no heights, open sky, nothing to build). install puts a drawn column in, release lets it go again.
   const UNGROWN_BLOCK = 120;   // (Bedrock)
-  let UNGROWN = null, UNGROWN_INFO = null, ungrownRead = () => UNGROWN_BLOCK;
+  let UNGROWN = null, UNGROWN_INFO = null, ungrownRead = () => UNGROWN_BLOCK, putHook = null;
   if (EARTH) {
     UNGROWN = new Array(2 * NCY);
     for (let cy = 0; cy < NCY; cy++) { UNGROWN[2 * cy] = Int32Array.of(UNGROWN_BLOCK); UNGROWN[2 * cy + 1] = SHARED; }
@@ -6322,6 +6348,7 @@ const world = (() => {
       c[j][n] = id; pn[cy] = n + 1; p = n;
     }
     c[j + 1][((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] = p;
+    if (putHook) putHook(x, z);   // (Beta 0.1.7.0: see Winter)
   }
   // by world index: (y * WZ + z) * WX + x
   // (Earthlike: a spot in a column not grown reads as the change waiting for it in edits, if it has one, so what's kept about it
@@ -6382,7 +6409,7 @@ const world = (() => {
     info[cz * NCX + cx] = { pn: g.pn, h: g.h, sky: g.sky, bio: new Uint8Array(256), top: Math.min(WY, g.top), built: new Uint8Array(NCY), parts: new Array(NCY).fill(null) };
   }
   function release(cx, cz) { if (UNGROWN) { cols[cz * NCX + cx] = UNGROWN; info[cz * NCX + cx] = UNGROWN_INFO; } }
-  return { at, put, get, set, load, usage, col, colAt, chunksAt, grown, install, release, setUngrownRead: f => { ungrownRead = f; }, length: WX * WY * WZ };
+  return { at, put, get, set, load, usage, col, colAt, chunksAt, grown, install, release, setUngrownRead: f => { ungrownRead = f; }, setPutHook: f => { putHook = f; }, length: WX * WY * WZ };
 })();
 // what's known about each spot of the ground (see world): while a world grows up front, from its whole-map arrays; once it's
 // grown, from its columns. colSpot = a block's place among its column's 256 spots.
@@ -7440,7 +7467,7 @@ const fontReady = (() => {
 // Multiplayer (filled in further down, in "Multiplayer"). These do nothing when you're playing on your own.
 // client = you joined a friend's game (their game runs the mobs, water and items; yours shows them)
 const Net = { client: !!Worlds.current.temp, hosting: false, applying: false,
-  blockChanged() {}, hitMob() {}, splat() {}, snowballHitsFriend() { return false; }, pickup() {}, toHost() {}, pickedUpByFriend() { return false; }, farthestPlayer() { return 0; }, playerSpots() { return []; }, torchBearerNear() { return false; }, update() {}, infoLine() { return ''; } };
+  blockChanged() {}, wxMark() {}, hitMob() {}, splat() {}, snowballHitsFriend() { return false; }, pickup() {}, toHost() {}, pickedUpByFriend() { return false; }, farthestPlayer() { return 0; }, playerSpots() { return []; }, torchBearerNear() { return false; }, update() {}, infoLine() { return ''; } };
 
 // ===================== Terrain generation =====================
 const seed = Worlds.current.seed;
@@ -9030,6 +9057,447 @@ function boltsAt(M, at = weatherAt) {   // (at: the weather to read; the looks p
   }
   return out;
 }
+// ===================== Winter (Beta 0.1.7.0) =====================
+// Snow on the ground, frozen water and icicles, WORKED OUT from the clock, the weather and the blocks that are really there, so
+// every game gets the same with nothing saved (the winter draft; the desktop version's Winter is the same rules). data/numbers.json
+// SNOW and ICE. Every world type and every Weather setting. Only the marks (a spot dug, a hole broken in ice, an icicle broken) are
+// sent, and they end by rule.
+// - SNOW: each weather cell's depth d (1/256 of a layer) is stepped minute by minute from the weather: snow and blizzards add
+//   R / fallDiv, warmth over meltAt takes some away (rain more). It's 0 again at minute 0, in a minute over clearAt, and when the
+//   cell's midsummer day starts, so it's never more than a year of steps. A column's depth blends the four nearest cells, with
+//   a ragged edge to each layer (base). Where it lies: see wxStruct; drifts pile up on the sheltered side of anything standing up.
+// - ICE: still Water with air above it freezes over while its cell is FROZEN (under freezeBelow frozen, over openAbove open,
+//   in between as it was). Rivers and flowing water never freeze. The land's own Ice stays as the land made it.
+// - ICICLES (5108) hang in eaves (air under a block that holds snow, beside an open edge) when the roof's column has snow, after
+//   the warmth falls through dripAt (DRIPS, since it was last over meltAbove): short after once, full after twice or more.
+// PLAY readers (walking and collision, aiming, breaking, placing, footsteps, mobs walking, drawing) see it through seenAt; saves,
+// light, the rain stop, water flowing, the farm and spawning read the real blocks.
+const WSN = NUMBERS.SNOW, WIC = NUMBERS.ICE, ICICLE = 5108;
+const WINTER = !!(WSN && WIC && BLOCKS[ICICLE]);
+if (WINTER) world.setPutHook((x, z) => wxEdited(x, z));
+const WX_OPEN = 0, WX_UNDER = 1, WX_LEAF = 2, WX_LOGGED = 3, WX_BURIED = 4, WX_LAND = 5;
+const ICICLE_SHORT_BOX = [0.2, 0.5, 0.2, 0.8, 1, 0.8];   // (a short icicle: drawn in the top half of its space)
+// what each block is to the winter: F_HOLD holds snow (no shape, not liquid, walk-through or an item, not tilled soil; Ice
+// too); F_PLANT a one-block ground plant (it's buried); F_LOG can be snow-logged; F_LEAF leaves; F_THRU not a column's TOP (a
+// walk-through block or a snow layer); F_MAY the reader may show something else there
+const F_HOLD = 1, F_PLANT = 2, F_LOG = 4, F_LEAF = 8, F_THRU = 16, F_MAY = 32;
+const WXF = (() => {
+  const top = Math.max(...Object.keys(BLOCKS).map(Number)), f = new Uint8Array(top + 1);
+  f[0] = F_THRU | F_MAY;
+  for (const k of Object.keys(BLOCKS)) {
+    const id = +k, b = BLOCKS[id];
+    let v = 0;
+    if (!b.shape && !b.liquid && !b.noCollide && !b.item && !(id >= 93 && id <= 96)) v |= F_HOLD;
+    if (b.shape === 'plant' && b.noCollide && !b.top && b.box && b.box[4] < 1 && !b.grows && !isCrop(id) && id !== 5089) v |= F_PLANT | F_MAY;
+    if (canSnowLog(id) && !b.snowed) v |= F_LOG | F_MAY;
+    if (b.leaves) v |= F_LEAF;
+    if ((b.noCollide && !b.liquid) || isSnow(id)) v |= F_THRU;
+    if (id === WATER || isSnow(id)) v |= F_MAY;
+    f[id] = v;
+  }
+  return f;
+})();
+const wxHolds = b => !!(WXF[b] & F_HOLD);
+const wxMinute = () => Math.floor(worldClock / 60);
+const wxClampX = cx => Math.max(0, Math.min(weatherCols() - 1, cx)), wxClampZ = cz => Math.max(0, Math.min(weatherRows() - 1, cz));
+const wxCellX = x => wxClampX(fdiv(x, WEATHER.cell)), wxCellZ = z => wxClampZ(fdiv(z, WEATHER.cell));
+const wxSouth = cz => !!EARTH && WEATHER.cell * cz + WEATHER.cell / 2 >= WZ / 2;   // (cz clamped: the weather's own, at the cell's centre)
+// a cell's warmth in minute M (1/16 degree): weatherCell's Tn, without the rest (cx, cz clamped)
+function wxTn(cx, cz, M) {
+  const cells = weatherCells();
+  if (!cells) return 0;
+  const C = WEATHER.cell, o = (cz * weatherCols() + cx) * 6, bz = C * cz + C / 2, Day = fdiv(M, 40), m = M - 40 * Day;
+  const s = s1024For(60 * M, bz, EARTH, WZ), D = dayLightFor(Day, bz, EARTH, WZ);
+  return cells[o] + fdiv(cells[o + 1] * s, 1024) + WEATHER.daySwing[partOfDay(sunFrac(60 * m, D))];
+}
+// ---- each cell's snow depth d, FROZEN and DRIPS, kept for the cells near and stepped on as the minutes pass ----
+const wxSnowC = new Map(), wxIceC = new Map(), wxWays = new Map();
+const wxReset = (cz, m, Tn) => m === 0 || Tn >= WSN.clearAt || (m % 40 === 0 && ((fdiv(m, 40) % 24) + 24) % 24 === (wxSouth(cz) ? 21 : 9));
+function wxStepD(d, w) {
+  const fall = w.kind === WK.SNOW || w.kind === WK.BLIZZARD ? fdiv(w.R, WSN.fallDiv) : 0;
+  const melt = w.Tn >= WSN.meltAt ? fdiv(w.Tn - WSN.meltAt + 16, WSN.meltDiv) + (w.kind === WK.RAIN || w.kind === WK.THUNDER ? fdiv(w.R, WSN.rainDiv) : 0) : 0;
+  return Math.min(WSN.layers * WSN.unit, Math.max(0, d + fall - melt));
+}
+function wxCellD(cx, cz, M) {   // (cx, cz clamped)
+  if (M <= 0) return 0;
+  const k = cz * weatherCols() + cx;
+  let e = wxSnowC.get(k);
+  if (e && e.M === M) return e.d;
+  if (!e || e.M > M || M - e.M > 960) {   // (new, or the clock went back or far on: from the latest reset)
+    let r = M;
+    while (r > 0 && !wxReset(cz, r, wxTn(cx, cz, r))) r--;
+    e = { M: r, d: 0 }; wxSnowC.set(k, e);
+  }
+  for (let m = e.M + 1; m <= M; m++) { const w = weatherCell(cx, cz, m); e.d = wxReset(cz, m, w.Tn) ? 0 : wxStepD(e.d, w); }
+  e.M = M;
+  return e.d;
+}
+// { fr: FROZEN, n: DRIPS } of a cell (clamped) in minute M; every look-back stops at minute 0 and a year
+function wxCellIce(cx, cz, M) {
+  const k = cz * weatherCols() + cx;
+  let e = wxIceC.get(k);
+  if (e && e.M === M) return e;
+  if (!e || e.M > M || M - e.M > 960) {
+    e = { M, fr: 0, q: [], prev: wxTn(cx, cz, M), n: 0 };
+    for (let m = M; m >= Math.max(0, M - 959); m--) { const t = wxTn(cx, cz, m); if (t < WIC.freezeBelow) { e.fr = 1; break; } if (t > WIC.openAbove) break; }
+    for (let m = M, t = e.prev; m >= Math.max(1, M - 959); m--) {
+      if (t > WIC.meltAbove) break;
+      const p = wxTn(cx, cz, m - 1);
+      if (p >= WIC.dripAt && t < WIC.dripAt) e.q.unshift(m);
+      t = p;
+    }
+    e.n = e.q.length; wxIceC.set(k, e);
+    return e;
+  }
+  for (let m = e.M + 1; m <= M; m++) {
+    const t = wxTn(cx, cz, m);
+    if (t < WIC.freezeBelow) e.fr = 1; else if (t > WIC.openAbove) e.fr = 0;
+    if (t > WIC.meltAbove) e.q.length = 0; else if (m >= 1 && e.prev >= WIC.dripAt && t < WIC.dripAt) e.q.push(m);
+    while (e.q.length && e.q[0] < m - 959) e.q.shift();
+    e.prev = t;
+  }
+  e.M = M; e.n = e.q.length;
+  return e;
+}
+// a cell's drift way (clamped): the wind blows east, or in Earthlike the plan's wind at the cell's centre in its own midwinter,
+// along the axis of its bigger part ([0, 0]: no wind, no drifts)
+function wxWay(cx, cz) {
+  const k = cz * weatherCols() + cx;
+  let w = wxWays.get(k);
+  if (w) return w;
+  if (!EARTH) w = [1, 0];
+  else if (!earthPlan || !earthPlan.wind) return [0, 0];   // (not known yet: not kept)
+  else {
+    const C = WEATHER.cell, a = earthWindAt(C * cx + C / 2, C * cz + C / 2, wxSouth(cz) ? 1 : -1);
+    w = Math.abs(a[0]) >= Math.abs(a[1]) ? [Math.sign(a[0]), 0] : [0, Math.sign(a[1])];
+  }
+  wxWays.set(k, w);
+  return w;
+}
+// a column's base: the four nearest cell centres blended, then a ragged edge to each layer (layers, 0 to WSN.layers)
+function wxBase(x, z, M) {
+  const C = WEATHER.cell, fx = x - C / 2, fz = z - C / 2, cx0 = fdiv(fx, C), cz0 = fdiv(fz, C), tx = fx - C * cx0, tz = fz - C * cz0;
+  const a = wxClampX(cx0), b = wxClampX(cx0 + 1), c = wxClampZ(cz0), d = wxClampZ(cz0 + 1);
+  const D = fdiv(wxCellD(a, c, M) * (C - tx) * (C - tz) + wxCellD(b, c, M) * tx * (C - tz) + wxCellD(a, d, M) * (C - tx) * tz + wxCellD(b, d, M) * tx * tz, C * C);
+  return Math.min(WSN.layers, fdiv(D + (H32(x, z, WSN.salt) >>> 24), WSN.unit));
+}
+// ---- the columns: where snow can lie, the water that can freeze and the eaves, from the real blocks (kept until a block near
+// changes), and what they show in a minute (kept for the minute) ----
+const wxStructs = new Map(), wxViews = new Map(), wxTops = new Map();
+const wxGrown = (x, z) => x >= 0 && z >= 0 && x < WX && z < WZ && (!EARTH || world.grown(x >> 4, z >> 4));
+// a column's TOP: its highest real block that isn't air, walk-through or a snow layer (liquids count); -1 off the world or ungrown
+function wxTop(x, z) {
+  if (!wxGrown(x, z)) return -1;
+  const c = z * WX + x;
+  let t = wxTops.get(c);
+  if (t === undefined) {
+    t = -1;
+    for (let y = Math.min(WY, chunkTopAt(x >> 4, z >> 4)) - 1; y >= 0; y--) if (!(WXF[world.at(x, y, z)] & F_THRU)) { t = y; break; }
+    wxTops.set(c, t);
+  }
+  return t;
+}
+// how much deeper a drift makes a spot at height y: 4, 3, 2 or 1 by the nearest column upwind (within 4) standing up to y
+function wxDrift(x, z, y) {
+  const [dx, dz] = wxWay(wxCellX(x), wxCellZ(z));
+  if (!dx && !dz) return 0;
+  for (let k = 1; k <= WSN.drift.length; k++) if (wxTop(x - k * dx, z - k * dz) >= y) return WSN.drift[k - 1];
+  return 0;
+}
+// walk down the column from its top block (skipping air): spots [y, kind, flags, drift, ...] (flags: 1 in the open; LAND: its own
+// layers x 2), the still water that can freeze (water: its y, wOpen, wDrift), and the eaves' heights
+function wxStruct(x, z) {
+  const c = z * WX + x;
+  let s = wxStructs.get(c);
+  if (s) return s;
+  s = { spots: [], water: -1, wOpen: 0, wDrift: 0, eaves: null };
+  wxStructs.set(c, s);
+  if (!wxGrown(x, z)) return s;
+  let y = Math.min(WY, chunkTopAt(x >> 4, z >> 4)) - 1, leaves = false;
+  while (y >= 0 && !world.at(x, y, z)) y--;
+  const topY = y;
+  while (y >= 0) {
+    const b = world.at(x, y, z), f = WXF[b], below = y > 0 ? world.at(x, y - 1, z) : 3, open = leaves ? 0 : 1;
+    if ((f & F_LOG) && (isPieces(b) || (WXF[below] & F_HOLD))) { s.spots.push(y, WX_LOGGED, 0, 0); break; }
+    if ((f & F_PLANT) && (WXF[below] & F_HOLD)) { s.spots.push(y, WX_BURIED, open, open ? wxDrift(x, z, y) : 0); break; }
+    if (isSnow(b)) { s.spots.push(y, WX_LAND, open | BLOCKS[b].layers << 1, open ? wxDrift(x, z, y) : 0); break; }
+    const above = y + 1 < WY ? world.at(x, y + 1, z) : 0;
+    if (b === WATER) { if (!above) { s.water = y; s.wOpen = open; s.wDrift = open ? wxDrift(x, z, y + 1) : 0; } break; }
+    if ((f & F_HOLD) && !above) s.spots.push(y + 1, (f & F_LEAF) ? WX_LEAF : leaves ? WX_UNDER : WX_OPEN, open, (f & F_LEAF) || leaves ? 0 : wxDrift(x, z, y + 1));
+    if (!(f & F_LEAF)) break;
+    leaves = true; y--;
+    while (y >= 0 && !world.at(x, y, z)) y--;
+  }
+  // eaves: real air under a block that holds snow (not leaves), beside an open edge (a side neighbour that's air with its
+  // column's TOP below; off the world or ungrown never is one), whose own hash lets an icicle hang there
+  const ns = [];
+  let lo = Infinity;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (!wxGrown(x + dx, z + dz)) continue;
+    const t = wxTop(x + dx, z + dz);
+    ns.push(x + dx, z + dz, t); lo = Math.min(lo, t);
+  }
+  for (let ey = topY - 1; ey > lo; ey--) {
+    if (world.at(x, ey, z)) continue;
+    const a = WXF[world.at(x, ey + 1, z)];
+    if (!(a & F_HOLD) || (a & F_LEAF)) continue;
+    let edge = false;
+    for (let j = 0; j < ns.length && !edge; j += 3) edge = ns[j + 2] < ey && !world.at(ns[j], ey, ns[j + 1]);
+    if (edge && H10(x + 7919 * ey, z, WIC.salt) >= WIC.noneBelow) (s.eaves || (s.eaves = [])).push(ey);
+  }
+  return s;
+}
+// what column (x, z) shows in minute M: [y, block, ...] (block -1: a short icicle)
+function wxView(x, z, M) {
+  const c = z * WX + x;
+  let e = wxViews.get(c);
+  if (e && e.M === M) return e.v;
+  const s = wxStruct(x, z), v = [], cx = wxCellX(x), cz = wxCellZ(z);
+  let frozen = false;
+  if (s.water >= 0 && wxCellIce(cx, cz, M).fr && !wxMarkOn(idx(x, s.water, z), 1, M)) { frozen = true; v.push(s.water, ICE); }
+  if (s.spots.length || frozen) {   // (an icicle needs snow lying on its column too)
+    const base = wxBase(x, z, M);
+    if (base >= 1) {
+      const shown = (open, drift, leaf) => open ? Math.min(WSN.layers, base + drift) : Math.min(leaf ? WSN.leafLayers : WSN.underLayers, base);
+      for (let j = 0; j < s.spots.length; j += 4) {
+        const y = s.spots[j], k = s.spots[j + 1], fl = s.spots[j + 2];
+        if (wxMarkOn(idx(x, y, z), 0, M)) continue;   // (dug: nothing until it next snows there)
+        if (k === WX_LOGGED) { const b = world.at(x, y, z), w = withSnow(b, 1); if (w !== b) v.push(y, w); continue; }
+        const n = shown(k === WX_OPEN || (fl & 1) && k !== WX_UNDER && k !== WX_LEAF, s.spots[j + 3], k === WX_LEAF);
+        if (k === WX_LAND ? n > fl >> 1 : n > 0) v.push(y, SNOW + n - 1);
+      }
+      if (frozen && !wxMarkOn(idx(x, s.water + 1, z), 0, M)) { const n = shown(s.wOpen, s.wDrift, false); if (n > 0) v.push(s.water + 1, SNOW + n - 1); }
+      if (s.eaves) {
+        const ic = wxCellIce(cx, cz, M);
+        if (ic.n >= 1) for (const y of s.eaves) if (!wxMarkOn(idx(x, y, z), 2, M)) v.push(y, ic.n >= 2 ? ICICLE : -1);
+      }
+    }
+  }
+  if (e) { e.M = M; e.v = v; } else wxViews.set(c, { M, v });
+  return v;
+}
+// THE READER: the block at (x, y, z) as play sees it (x, z inside the world, 0 <= y < WY)
+function seenAt(x, y, z) {
+  const b = world.at(x, y, z);
+  if (!WINTER || !(WXF[b] & F_MAY)) return b;
+  const v = wxView(x, z, wxMinute());
+  for (let j = 0; j < v.length; j += 2) if (v[j] === y) return v[j + 1] < 0 ? ICICLE : v[j + 1];
+  return b;
+}
+// (drawing a chunk: its 256 columns' views at once, or null when none shows anything)
+function wxChunkViews(cx, cz) {
+  const M = wxMinute(), out = new Array(256);
+  let any = false;
+  for (let lz = 0; lz < CS; lz++) for (let lx = 0; lx < CS; lx++) {
+    const x = cx * CS + lx, z = cz * CS + lz;
+    if (x >= WX || z >= WZ) continue;
+    const v = wxView(x, z, M);
+    if (v.length) { out[(lz << 4) | lx] = v; any = true; }
+  }
+  return any ? out : null;
+}
+const wxPick = (v, y, b) => { for (let j = 0; j < v.length; j += 2) if (v[j] === y) return v[j + 1] < 0 ? ICICLE : v[j + 1]; return b; };
+function seenBlock(x, y, z) {   // (getBlock's edges)
+  if (y < 0) return 3;
+  if (x < 0 || z < 0 || x >= WX || z >= WZ || y >= WY) return 0;
+  return seenAt(x, y, z);
+}
+// an icicle's stage at (x, y, z): 0 none, 1 short, 2 full (a placed one is always full)
+function icicleStageAt(x, y, z) {
+  if (x < 0 || z < 0 || x >= WX || z >= WZ || y < 0 || y >= WY) return 0;
+  const b = world.at(x, y, z);
+  if (b === ICICLE) return 2;
+  if (!WINTER || b) return 0;
+  const v = wxView(x, z, wxMinute());
+  for (let j = 0; j < v.length; j += 2) if (v[j] === y) return v[j + 1] < 0 ? 1 : v[j + 1] === ICICLE ? 2 : 0;
+  return 0;
+}
+// the weather's snow layers shown at a spot (for spawning: 2 or more and it isn't free)
+const wxSnowAt = (x, y, z) => { const b = seenBlock(x, y, z); return isSnow(b) && b !== getBlock(x, y, z) ? BLOCKS[b].layers : 0; };
+// is (x, y, z) a snow spot of the land's own snow (LAND)? (breaking it leaves a mark too)
+function wxLandSpot(x, y, z) {
+  if (!WINTER || !wxGrown(x, z)) return false;
+  const s = wxStruct(x, z);
+  for (let j = 0; j < s.spots.length; j += 4) if (s.spots[j] === y && s.spots[j + 1] === WX_LAND) return true;
+  return false;
+}
+// ---- a real block changed: the columns that read it (its own, its neighbours' eaves, the drifts downwind) are worked out again ----
+function wxForget(x, z) { const c = z * WX + x; wxStructs.delete(c); wxViews.delete(c); wxTops.delete(c); }
+let wxSweepDirty = true;
+function wxEdited(x, z) {
+  if (!wxStructs.size && !wxTops.size) return;
+  for (let k = -4; k <= 4; k++) { if (x + k >= 0 && x + k < WX) wxForget(x + k, z); if (k && z + k >= 0 && z + k < WZ) wxForget(x, z + k); }
+  wxSweepDirty = true;
+}
+function wxColumnChanged(cx, cz) {   // (Earthlike: a column grown or let go)
+  if (!wxStructs.size && !wxTops.size) return;
+  for (let z = Math.max(0, cz * CS - 4); z < Math.min(WZ, cz * CS + CS + 4); z++) for (let x = Math.max(0, cx * CS - 4); x < Math.min(WX, cx * CS + CS + 4); x++) wxForget(x, z);
+  wxSweepDirty = true;
+}
+// ---- marks: a spot of weather snow dug (k 0), a hole broken in worked-out ice (k 1), an icicle broken (k 2), at minute M. Snow
+// shows again from the first minute after M when the spot's cell has snow or a blizzard; ice and icicles when the next game day
+// starts. Kept by every game (never saved); breaking sends one, and the welcome carries them all ----
+const wxMarks = new Map();   // world index -> { k, M, cx, cz, upTo, end }
+let wxWelcomed = false;   // (a friend: the welcome's marks are in)
+function wxMarkOn(i, k, M) {
+  if (!wxMarks.size) return false;
+  const m = wxMarks.get(i);
+  if (!m || m.k !== k) return false;
+  if (k) return M < 40 * (fdiv(m.M, 40) + 1);
+  if (m.end < 0) while (m.upTo < M) {   // (looked through minute by minute, once)
+    const w = weatherCell(m.cx, m.cz, ++m.upTo);
+    if (w.kind === WK.SNOW || w.kind === WK.BLIZZARD) { m.end = m.upTo; break; }
+  }
+  return m.end < 0 || M < m.end;
+}
+function wxAddMark(i, k, M, send) {
+  if (!WINTER || !(i >= 0 && i < world.length) || ![0, 1, 2].includes(k) || !Number.isInteger(M)) return;
+  const x = i % WX, z = Math.floor(i / WX) % WZ, y = Math.floor(i / (WX * WZ));
+  wxMarks.set(i, { k, M, cx: wxCellX(x), cz: wxCellZ(z), upTo: M, end: -1 });
+  wxViews.delete(z * WX + x);
+  const dirty = new Set();
+  markDirty(x, y, z, dirty);
+  for (const key of dirty) { if (chunkBuiltAt(key)) buildChunkKey(key); rebuildSoon.delete(key); }
+  if (send) Net.wxMark(i, k, M);
+}
+const wxMarkList = () => [...wxMarks].map(([i, m]) => [i, m.k, m.M]);
+function wxLoadMarks(list) { if (Array.isArray(list)) for (const e of list) if (Array.isArray(e) && e.length >= 3 && e.every(Number.isInteger)) wxAddMark(e[0], e[1], e[2], false); }
+function wxEndMarks(M) {   // (the ones that have ended go)
+  for (const [i, m] of wxMarks) if (!wxMarkOn(i, m.k, M) && M >= m.M) wxMarks.delete(i);
+}
+// ---- a click on something the winter shows (hb: as play sees it, not what's really there): true when it's done, else the hit
+// and the block the rest of the click goes on with ----
+function winterClick(button, hit, hb, held) {
+  const { x, y, z } = hit, real = getBlock(x, y, z), i = idx(x, y, z), M = wxMinute();
+  const weatherSnow = isSnow(hb) && !snowIn(real);   // (on air, over a buried plant, or the land's own snow made deeper)
+  if (button === 0) {
+    if (weatherSnow) {   // dug: Snowballs as for snow (2-4 a layer shown); the land's own layers go as a change; nothing until it next snows
+      Sound.break(SNOW);
+      dropSnowballs(BLOCKS[hb].layers, x, y, z);
+      if (isSnow(real)) setBlock(x, y, z, 0);
+      wxAddMark(i, 0, M, true);
+      mobNoise(x, y, z); wearTool(breakWear(SNOW));
+      return true;
+    }
+    if (hb === ICE && real === WATER) {   // a hole in the ice: nothing given (the user, 2026-12-06: no Ice drops), and the water shows until the next day
+      Sound.break(ICE);
+      wxAddMark(i, 1, M, true);
+      mobNoise(x, y, z); wearTool(breakWear(ICE));
+      return true;
+    }
+    if (hb === ICICLE && !real) {   // an icicle: gone (nothing given) until the next day
+      Sound.break(ICICLE);
+      wxAddMark(i, 2, M, true);
+      mobNoise(x, y, z);
+      return true;
+    }
+    return { hit, hb: real };   // (snow-logged: the thing itself is broken, and the weather's snow stays)
+  }
+  if (weatherSnow) {
+    if (held === SNOW) {   // a Snow layer on the weather's snow: REAL snow, one layer deeper than it shows
+      const more = BLOCKS[hb].layers + 1;
+      const inYou = x < player.x + P_HALF && x + 1 > player.x - P_HALF && z < player.z + P_HALF && z + 1 > player.z - P_HALF && y < player.y + P_H && y + 1 > player.y;
+      if (inYou && player.y < y + (more - 1) / 8) return true;
+      setBlock(x, y, z, more === 8 ? SNOW_BLOCK : SNOW + more - 1); Sound.place(SNOW); mobNoise(x, y, z); useOne();
+      return true;
+    }
+    if (isSnow(real)) return { hit, hb: real };   // (the land's own snow: as it is)
+    // anything else goes into the snow's space, as if it were empty (into a buried plant's space: as into the plant's)
+    return { hit: { x, y: y - 1, z, px: x, py: y, pz: z, t: hit.t, n: [0, 1, 0], pt: [hit.pt[0], y, hit.pt[2]] }, hb: seenBlock(x, y - 1, z) };
+  }
+  if (snowIn(hb) && !snowIn(real)) return { hit, hb: real };   // (snow-logged: as the thing itself)
+  return { hit, hb };   // (worked-out ice, an icicle: as they show)
+}
+// ---- falling icicles: a block that held snow taken away (or turned into one that doesn't) by a live change, with an icicle
+// under it, placed or worked out: it falls, breaks where it lands, and takes 1 health from you if it hits you (Survival). Every
+// game drops its own, so it only ever hurts that game's player ----
+const icicleFalls = [];
+function wxDropIcicle(x, y, z) {
+  const tex = iconTexture(ICICLE), g = new THREE.Group();
+  for (const r of [Math.PI / 4, -Math.PI / 4]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), withHaze(new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide })));
+    m.rotation.y = r; g.add(m);
+  }
+  scene.add(g);
+  icicleFalls.push({ x, y, z, vy: 0, mesh: g, hit: false });
+}
+function tickIcicleFalls(dt) {
+  for (const f of [...icicleFalls]) {
+    f.vy = Math.max(-40, f.vy - 30 * dt);
+    const ny = f.y + f.vy * dt;
+    // it hits you on the way down (your own player, once)
+    if (!f.hit && f.x + 0.8 > player.x - P_HALF && f.x + 0.2 < player.x + P_HALF && f.z + 0.8 > player.z - P_HALF && f.z + 0.2 < player.z + P_HALF &&
+      ny < player.y + P_H && ny + 1 > player.y) { f.hit = true; hurtPlayer(1); }
+    let landed = f.hit;
+    for (let c = Math.ceil(f.y) - 1; !landed && c >= Math.floor(ny); c--) if (c < 0 || solid(f.x, c, f.z)) landed = true;
+    if (landed) {
+      if (Math.hypot(f.x + 0.5 - player.x, ny - player.y, f.z + 0.5 - player.z) < 24) Sound.break(ICICLE);
+      scene.remove(f.mesh); f.mesh.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+      icicleFalls.splice(icicleFalls.indexOf(f), 1);
+      continue;
+    }
+    f.y = ny;
+    f.mesh.position.set(f.x + 0.5, f.y + 0.5, f.z + 0.5);
+  }
+}
+// ---- drawing: each chunk keeps a signature of the worked-out blocks it was drawn with (its own and the one-block edge round it);
+// a sweep (each minute, and after a change) builds again the chunks whose signature has changed, nearest first ----
+const wxSigs = new Map();
+const wxEntryHash = (x, y, z, b) => Math.imul(Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791) ^ Math.imul(b, 1442695041), 2654435761) | 0;
+// the signatures of the chunks of column (cx, cz), by cy (an entry at y counts for every chunk whose rows y0 - 1 .. y0 + 16 hold it)
+function wxSectionSigs(cx, cz, M) {
+  const out = new Int32Array(NCY);
+  for (let z = cz * CS - 1; z <= cz * CS + CS; z++) for (let x = cx * CS - 1; x <= cx * CS + CS; x++) {
+    if (x < 0 || z < 0 || x >= WX || z >= WZ) continue;
+    const v = wxView(x, z, M);
+    for (let j = 0; j < v.length; j += 2) {
+      const y = v[j], h = wxEntryHash(x, y, z, v[j + 1]), c = y >> 4;
+      out[c] = (out[c] + h) | 0;
+      if ((y & 15) === 15 && c + 1 < NCY) out[c + 1] = (out[c + 1] + h) | 0;
+      if ((y & 15) === 0 && c > 0) out[c - 1] = (out[c - 1] + h) | 0;
+    }
+  }
+  return out;
+}
+function wxSectionSig(cx, cy, cz) {   // (one chunk's)
+  if (!WINTER) return 0;
+  const M = wxMinute(), lo = cy * CS - 1, hi = cy * CS + CS;
+  let s = 0;
+  for (let z = cz * CS - 1; z <= cz * CS + CS; z++) for (let x = cx * CS - 1; x <= cx * CS + CS; x++) {
+    if (x < 0 || z < 0 || x >= WX || z >= WZ) continue;
+    const v = wxView(x, z, M);
+    for (let j = 0; j < v.length; j += 2) if (v[j] >= lo && v[j] <= hi) s = (s + wxEntryHash(x, v[j], z, v[j + 1])) | 0;
+  }
+  return s;
+}
+let wxRound = null, wxRoundAt = 0, wxRoundM = -1;
+function wxPump() {
+  if (!WINTER || !worldLoaded) return;
+  const M = wxMinute();
+  if (M !== wxRoundM) { wxEndMarks(M); wxRoundM = M; wxSweepDirty = true; }
+  if (!wxRound) {
+    if (!wxSweepDirty) return;
+    wxSweepDirty = false;   // a new round: the chunk columns in sight, nearest first
+    const pcx = Math.floor(player.x / CS), pcz = Math.floor(player.z / CS), R = settings.renderDist + 1;
+    wxRound = [];
+    for (let cz = Math.max(0, pcz - R); cz <= Math.min(NCZ - 1, pcz + R); cz++) for (let cx = Math.max(0, pcx - R); cx <= Math.min(NCX - 1, pcx + R); cx++)
+      if (!EARTH || world.grown(cx, cz)) wxRound.push([cx, cz, (cx - pcx) ** 2 + (cz - pcz) ** 2]);
+    wxRound.sort((a, b) => a[2] - b[2]);
+    wxRoundAt = 0;
+    if (wxViews.size > 400000) wxViews.clear();
+    if (wxStructs.size > 400000) { wxStructs.clear(); wxTops.clear(); }
+  }
+  const t0 = performance.now();
+  while (wxRoundAt < wxRound.length && performance.now() - t0 < 1.5) {
+    const [cx, cz] = wxRound[wxRoundAt++], sigs = wxSectionSigs(cx, cz, M);
+    for (let cy = 0; cy < NCY; cy++) {
+      const key = chunkKey(cx, cy, cz);
+      if (chunkBuiltAt(key) && (wxSigs.get(key) || 0) !== sigs[cy]) rebuildSoon.add(key);
+    }
+  }
+  if (wxRoundAt >= wxRound.length) wxRound = null;
+}
+
 // ===================== The seasons' looks (Beta 0.1.6.4) =====================
 // Autumn colours, bare twigs, straw-coloured grass, flowers in and out of bloom, cherry blossom, fruit in season, frost and leaf
 // litter: drawing only, a pure function of the seed, the clock and the place (seasons' looks rules draft 3, the same in the
@@ -10960,7 +11428,7 @@ function addSaw(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache) {
 }
 // a plant (a flower): its picture twice, standing up and crossed like an X, seen from both sides.
 // Nudged a little off-centre at random (always the same for the same spot) so a patch doesn't look like a grid.
-function addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache) {
+function addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache, short = false) {   // (short: an icicle's picture's lower half, in the top half)
   const light = anyLight ? LIGHT_CURVE(lightAt(x, y, z)) : 0, sky = skyExposure(x, y, z, skyCache);
   const hy = b.top ? y - 1 : y;   // (Corn's top sits exactly over its bottom)
   const tile = b.t[0], ox = (hash(x, z, hy + 777) - 0.5) * 0.3, oz = (hash(x, z, hy + 999) - 0.5) * 0.3, r = 0.45;
@@ -10968,8 +11436,8 @@ function addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache) {
     const base = pos.length / 3;
     for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       const s = (u - 0.5) * 2 * r;
-      pos.push(x + 0.5 + ox + s * ax * Math.SQRT1_2 * 1.4, y + v, z + 0.5 + oz + s * az * Math.SQRT1_2 * 1.4);
-      uv.push(...atlasUV(tile, u, v));
+      pos.push(x + 0.5 + ox + s * ax * Math.SQRT1_2 * 1.4, y + (short ? 0.5 + v / 2 : v), z + 0.5 + oz + s * az * Math.SQRT1_2 * 1.4);
+      uv.push(...atlasUV(tile, u, short ? v / 2 : v));
       col.push(0.9, 0.9, 0.9); lt.push(light); sk.push(sky);
     }
     ind.push(base, base + 1, base + 2, base + 2, base + 1, base + 3, base, base + 2, base + 1, base + 2, base + 3, base + 1);
@@ -11091,12 +11559,20 @@ function buildChunk(cx, cy, cz) {
   const tint = { tn, at: tintAt };   // (for pieces of grass and leaves)
   const wpos = [], wuv = [], wcol = [], wind = [], wlt = [], wsk = [], wsl = [];   // water goes in its own see-through mesh (wsl: how its pictures slide)
   const p = [0, 0, 0], ao = [0, 0, 0, 0];
-  const y0 = cy * CS, top = Math.min(y0 + CS, chunkTopAt(cx, cz));   // (nothing above the column's highest block)
+  const y0 = cy * CS, top = Math.min(y0 + CS, WY, chunkTopAt(cx, cz) + (WINTER ? 1 : 0));   // (nothing above the column's highest block; the weather's snow can lie on it)
   const anyLight = lightMap.size > 0;
   const skyCache = new Map();
   const se = []; seasSink = se;   // (Beta 0.1.6.4: the seasons' looks, see seasonMark)
+  // (Beta 0.1.7.0) the winter as play sees it: this chunk's columns at once, and the blocks round it through seenBlock
+  const wv = WINTER ? wxChunkViews(cx, cz) : null;
+  const seenN = (x, y, z) => {
+    if (!wv || (x >> 4) !== cx || (z >> 4) !== cz || y < 0 || y >= WY) return seenBlock(x, y, z);
+    const b = world.at(x, y, z), v = WXF[b] & F_MAY ? wv[((z & 15) << 4) | (x & 15)] : null;
+    return v ? wxPick(v, y, b) : b;
+  };
   for (let y = y0; y < top; y++) for (let z = cz * CS; z < cz * CS + CS; z++) for (let x = cx * CS; x < cx * CS + CS; x++) {
     let id = world.at(x, y, z);
+    if (wv && (WXF[id] & F_MAY)) { const v = wv[((z & 15) << 4) | (x & 15)]; if (v) id = wxPick(v, y, id); }
     if (!id) continue;
     let b = BLOCKS[id];
     if (b.snowed) {   // snowlogged: what it holds, then its layer of snow is drawn below like any snow
@@ -11123,13 +11599,13 @@ function buildChunk(cx, cy, cz) {
     }
     if (b.shape === 'fence') { addFence(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight ? LIGHT_CURVE(lightAt(x, y, z)) : 0, skyExposure(x, y, z, skyCache)); continue; }
     if (b.shape === 'flat') { addFlat(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); continue; }
-    if (b.shape === 'plant') { const v0 = pos.length / 3; addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); seasonMark(v0, pos.length / 3, seasonBlockFlags(id), x, y, z); continue; }
+    if (b.shape === 'plant') { const v0 = pos.length / 3; addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache, id === ICICLE && icicleStageAt(x, y, z) === 1); seasonMark(v0, pos.length / 3, seasonBlockFlags(id), x, y, z); continue; }
     if (b.liquid) { addWater(x, y, z, id, wpos, wuv, wcol, wlt, wsk, wind, anyLight, skyCache, wsl); continue; }
     if (id === PIECES) { addPieces(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache, undefined, tint); continue; }
     if (b.shape === 'half') { addPieces(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache, [id, id, 0, 0, id, id, 0, 0], tint); if (id === CUTTER) addSaw(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache); continue; }   // (drawn as its 4 bottom pieces, and the Cutter's saw blade on top)
     const h = b.shape === 'snow' ? b.layers / 8 : 1, ax = b.axis || 0;   // (snow: only as deep as its layers; a lying log: which way)
     for (const f of FACES) {
-      const n = getBlock(x + f.dir[0], y + f.dir[1], z + f.dir[2]);
+      const n = seenN(x + f.dir[0], y + f.dir[1], z + f.dir[2]);
       if ((h === 1 || f.dir[1] <= 0) && n && (n === id || !BLOCKS[n].transparent || id === SNOW && snowIn(n) && !isPieces(n) && BLOCKS[n].shape !== 'half')) continue;   // (snow next to the layer of snow round a torch, flower or rock)
       // (front: a side with its own picture, t[3], like the furnace's front). A lying log: its ends (the top picture) face
       // along its axis, and its bark is turned to run that way
@@ -11175,6 +11651,7 @@ function buildChunk(cx, cy, cz) {
   }
   seasSink = null;
   const k = chunkKey(cx, cy, cz);
+  if (WINTER) wxSigs.set(k, wxSectionSig(cx, cy, cz));   // (Beta 0.1.7.0: what the winter looked like when it was drawn)
   if (tn.length) while (tn.length < pos.length) tn.push(0);
   if (se.length) while (se.length < pos.length / 3 * 4) se.push(0);
   const pack = (pos, uv, col, lt, sk, ind, tn, sl, se) => ind.length ? { pos: new Float32Array(pos), uv: new Float32Array(uv), col: new Float32Array(col), lt: new Float32Array(lt), sk: new Float32Array(sk), ind: new Uint32Array(ind), tn: tn && tn.length ? new Float32Array(tn) : null, sl: sl && sl.some(Boolean) ? new Float32Array(sl) : null, se: se && se.length ? new Int16Array(se) : null } : null;
@@ -11390,7 +11867,7 @@ function addWater(x, y, z, id, pos, uv, col, lt, sk, ind, anyLight, skyCache, sl
   const cornerH = (cx, cz) => full ? 1 : (ch[cx * 2 + cz] ??= waterCornerHeight(x, y, z, x + cx, z + cz));
   const light = anyLight ? LIGHT_CURVE(lightAt(x, y, z)) : 0, sky = skyExposure(x, y, z, skyCache);
   for (const f of FACES) {
-    const n = getBlock(x + f.dir[0], y + f.dir[1], z + f.dir[2]);
+    const n = f.dir[1] ? getBlock(x + f.dir[0], y + f.dir[1], z + f.dir[2]) : seenBlock(x + f.dir[0], y + f.dir[1], z + f.dir[2]);
     if (isWater(n) || (n && !BLOCKS[n].transparent)) continue;
     // (no wall of water at the edge of the world: seen through the sea it showed up as see-through panes)
     const ex = x + f.dir[0], ez = z + f.dir[2];
@@ -11502,6 +11979,7 @@ if (EARTH) world.setUngrownRead(i => { const v = edits.get(i); return v === unde
 function setBlock(x, y, z, id) {
   if (x < 0 || z < 0 || x >= WX || z >= WZ || y < 0 || y >= WY) return;
   const i = idx(x, y, z), old = world.get(i);
+  if (WINTER && y > 0 && wxHolds(old) && !wxHolds(id) && seenAt(x, y - 1, z) === ICICLE) wxDropIcicle(x, y - 1, z);   // (Beta 0.1.7.0: see Winter)
   world.set(i, id);
   edits.set(i, id);
   grown.delete(i);   // (changed since a sapling grew it: not natural any more)
@@ -11645,7 +12123,8 @@ function dropTorchesAround(x, y, z) {
   if (isTorch(above) && !BLOCKS[above].wall) fall(x, y + 1, z, above);
   else if (isTorch(above) && snowIn(above)) { dropSnowOf(above, x, y + 1, z); setBlock(x, y + 1, z, plainOf(above)); }   // (snow round a wall torch, with nothing under it now)
   if (isCrop(above) && !isGrain(above)) { breakCrop(x, y + 1, z, above); setBlock(x, y + 1, z, 0); }   // a crop growing on it (Corn: both halves)
-  else if (BLOCKS[above] && (BLOCKS[above].shape === 'flat' || BLOCKS[above].shape === 'plant')) { collect(dropFor(above), x, y + 1, z); dropSnowOf(above, x, y + 1, z); setBlock(x, y + 1, z, 0); }   // a rock lying on it, or a flower growing in it (and its snow)
+  else if (BLOCKS[above] && above !== ICICLE && (BLOCKS[above].shape === 'flat' || BLOCKS[above].shape === 'plant')) { collect(dropFor(above), x, y + 1, z); dropSnowOf(above, x, y + 1, z); setBlock(x, y + 1, z, 0); }   // a rock lying on it, or a flower growing in it (and its snow)
+  if (y > 0 && getBlock(x, y - 1, z) === ICICLE) setBlock(x, y - 1, z, 0);   // (Beta 0.1.7.0) a placed Icicle hanging under it: it fell
   if (isSnow(above)) { dropSnowballs(BLOCKS[above].layers, x, y + 1, z); setBlock(x, y + 1, z, 0); }   // snow lying on it (2-4 Snowballs a layer)
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const n = getBlock(x + dx, y, z + dz);
@@ -11765,10 +12244,11 @@ const player = { x: WX / 2 + 0.5, y: 0, z: WZ / 2 + 0.5, vx: 0, vy: 0, vz: 0, ya
 })();
 const SPAWN = { x: player.x, y: player.y, z: player.z };   // where you come back after dying (survival)
 
-function solid(x, y, z) {
+function solid(x, y, z, mob = false) {
   if (x < 0 || z < 0 || x >= WX || z >= WZ || y < 0) return true; // invisible walls at world edge
   if (y >= WY) return false;
-  const b = world.at(x, y, z);
+  let b = seenAt(x, y, z);   // (Beta 0.1.7.0: the winter as play sees it; a mob wades through the weather's snow)
+  if (mob && isSnow(b)) b = world.at(x, y, z);
   return b !== 0 && !BLOCKS[b].noCollide && !(BLOCKS[b].shape === 'door' && BLOCKS[b].open);   // torches don't block movement (and an open door can be walked past)
 }
 // a door's panel as a box in the world, tagged with its space (door: its world index), or null if (x, y, z) isn't a door
@@ -11797,7 +12277,7 @@ function solidBoxes(x0, y0, z0, x1, y1, z1) {
     }
     for (let z = za; z <= zb; z++)
       for (let x = xa; x <= xb; x++) {
-        const sn = x >= 0 && z >= 0 && x < WX && z < WZ && y >= 0 && y < WY ? snowIn(world.at(x, y, z)) : 0;   // snowlogged: its snow, as snow
+        const sn = x >= 0 && z >= 0 && x < WX && z < WZ && y >= 0 && y < WY ? snowIn(seenAt(x, y, z)) : 0;   // snowlogged: its snow, as snow
         if (sn > 1) { const h = (sn - 1) / 8; if (y < y1 && y + h > y0) out.push([x, y, z, x + 1, y + h, z + 1]); continue; }
         const dp = doorPanel(x, y, z);   // a door, open or shut: just its panel
         if (dp) { if (touches(dp)) out.push(dp); continue; }
@@ -11805,8 +12285,9 @@ function solidBoxes(x0, y0, z0, x1, y1, z1) {
         if (!solid(x, y, z)) continue;
         const inside = x >= 0 && z >= 0 && x < WX && z < WZ && y >= 0 && y < WY;
         const a = inside && isPieces(world.at(x, y, z)) ? pieceMap.get(idx(x, y, z)) : null;
-        const half = inside && !a && BLOCKS[world.at(x, y, z)].shape === 'half';   // a half-tall block: just its bottom half
-        const sb = inside && !a ? BLOCKS[world.at(x, y, z)] : null;   // snow: you sink in one layer
+        const sid = inside ? seenAt(x, y, z) : 0;   // (Beta 0.1.7.0: as play sees it, the weather's snow and ice too)
+        const half = inside && !a && BLOCKS[sid].shape === 'half';   // a half-tall block: just its bottom half
+        const sb = inside && !a ? BLOCKS[sid] : null;   // snow: you sink in one layer
         if (sb && sb.shape === 'snow') { const h = (sb.layers - 1) / 8; if (y < y1 && y + h > y0) out.push([x, y, z, x + 1, y + h, z + 1]); continue; }
         if (half) { if (y < y1 && y + 0.5 > y0) out.push([x, y, z, x + 1, y + 0.5, z + 1]); continue; }
         if (!a) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue; }
@@ -11873,9 +12354,9 @@ function riverSound(dt) {
   riverHeard = [calm, rapid];
   Sound.river(calm, rapid);
 }
-function waterAt(x, y, z) {
-  const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z), b = getBlock(fx, fy, fz);
-  return isWater(b) && y - fy < waterHeight(b, getBlock(fx, fy + 1, fz));
+function waterAt(x, y, z) {   // (Beta 0.1.7.0: as it shows: ice the weather made over a pond is not water)
+  const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z), b = seenBlock(fx, fy, fz);
+  return isWater(b) && y - fy < waterHeight(b, seenBlock(fx, fy + 1, fz));
 }
 
 // ===================== Sound =====================
@@ -12755,8 +13236,10 @@ const Sound = (() => {
 
 // the block the player is standing on (checks the corners too, for when you're on an edge)
 function blockUnderPlayer() {   // (or the piece under them; feet in a layer of snow, or a snowlogged block: snow)
-  const feet = getBlock(Math.floor(player.x), Math.floor(player.y + 0.01), Math.floor(player.z));
+  const feet = seenBlock(Math.floor(player.x), Math.floor(player.y + 0.01), Math.floor(player.z));
   if (feet && (isSnow(feet) || snowIn(feet))) return SNOW;
+  const under = seenBlock(Math.floor(player.x), Math.floor(player.y - 0.05), Math.floor(player.z));   // (Beta 0.1.7.0: worked-out ice or snow)
+  if (WINTER && under !== getBlock(Math.floor(player.x), Math.floor(player.y - 0.05), Math.floor(player.z))) return under;
   for (const [dx, dz] of [[0, 0], [-P_HALF, -P_HALF], [P_HALF, -P_HALF], [-P_HALF, P_HALF], [P_HALF, P_HALF]]) {
     const b = subBlock(Math.floor((player.x + dx) * 2), Math.floor((player.y - 0.05) * 2), Math.floor((player.z + dz) * 2));
     if (b) return b;
@@ -13022,6 +13505,7 @@ const clipBox = (d, ox = 0, oz = 0) => {   // box d, moved by (ox, oz), clipped 
   return c[0] < c[3] && c[2] < c[5] ? c : null;
 };
 const aimBox = b => isDoor(b) ? clipBox(BLOCKS[b].box) : hitBox(b);
+const seenBox = (b, x, y, z) => b === ICICLE && icicleStageAt(x, y, z) === 1 ? ICICLE_SHORT_BOX : aimBox(b);   // (Beta 0.1.7.0)
 // the open doors beside (x, y, z) whose panels reach into it: [door x, door z, the part in this space]
 function doorsReaching(x, y, z) {
   const out = [];
@@ -13046,7 +13530,7 @@ function raycast(max = 6) {
   // where exactly the ray hit, and which way the face it hit is facing (used for placing pieces)
   const at = (h, extra) => ({ x, y, z, px, py, pz, t: h.t, n: h.n, pt: [o.x + d.x * h.t, o.y + d.y * h.t, o.z + d.z * h.t], ...extra });
   while (t <= max) {
-    const b = y >= 0 ? getBlock(x, y, z) : 0;
+    const b = y >= 0 ? seenBlock(x, y, z) : 0;
     if (isPieces(b)) {
       // a space with pieces: only counts if the ray touches one of them (the nearest one is the hit)
       const a = pieceMap.get(idx(x, y, z)) || [];
@@ -13066,7 +13550,7 @@ function raycast(max = 6) {
     }
     // torches (and rocks) only count as hit if the ray actually touches them, not the whole block space
     // (snowlogged: its snow can be aimed at too)
-    else if (b && !isWater(b) && (!aimBox(b) || rayHitsBox(o, d, x, y, z, aimBox(b), max) || snowIn(b) && rayHitsBox(o, d, x, y, z, [0, 0, 0, 1, snowIn(b) / 8, 1], max)))
+    else if (b && !isWater(b) && (!seenBox(b, x, y, z) || rayHitsBox(o, d, x, y, z, seenBox(b, x, y, z), max) || snowIn(b) && rayHitsBox(o, d, x, y, z, [0, 0, 0, 1, snowIn(b) / 8, 1], max)))
       return at(rayBox(o, d, [x, y, z, x + 1, y + 1, z + 1], max + 2) || { t, n: [px - x, py - y, pz - z] });
     // an open door next door reaching into this space: aiming at that part of it aims at the door
     if (y >= 0) for (const [dx, dz, c] of doorsReaching(x, y, z)) {
@@ -14221,7 +14705,7 @@ function mobBlocked(m, x, y, z) {
   const x0 = Math.floor(x - m.half), x1 = Math.floor(x + m.half - 1e-6);
   const z0 = Math.floor(z - m.half), z1 = Math.floor(z + m.half - 1e-6);
   const y0 = Math.floor(y), y1 = Math.floor(y + m.height - 1e-6);
-  for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++) if (solid(xx, yy, zz)) return true;
+  for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++) if (solid(xx, yy, zz, true)) return true;
   return false;
 }
 // Deeper strata breed tougher monsters: a hostile (or deep-dwelling) mob is 10% stronger (health and the damage it does) for every
@@ -14263,7 +14747,7 @@ function findMobSpot(minR, maxR, cows = false) {
     let y = WY - 1;
     while (y > 0 && !getBlock(x, y, z)) y--;
     const top = getBlock(x, y, z);
-    if (!(top === 1 || EARTH && (cows || EARTH_MOBS_ON) && plantsLikeGrass(top)) || getBlock(x, y + 1, z) || getBlock(x, y + 2, z)) continue;  // grass, open air above
+    if (!(top === 1 || EARTH && (cows || EARTH_MOBS_ON) && plantsLikeGrass(top)) || getBlock(x, y + 1, z) || getBlock(x, y + 2, z) || wxSnowAt(x, y + 1, z) >= 2) continue;  // grass, open air above (not deep in snow)
     return [x + 0.5, y + 1, z + 0.5];
   }
   return null;
@@ -14283,8 +14767,8 @@ function findDarkSpot(minR, maxR, deep) {
     const lo = Math.max(1, Math.floor(player.y) - 20);
     if (top < lo) continue;
     let y = lo + Math.floor(Math.random() * (top - lo + 1));
-    while (y >= lo && !(solid(x, y, z) && !isWater(getBlock(x, y, z)) && !getBlock(x, y + 1, z) && !getBlock(x, y + 2, z))) y--;
-    if (y < lo || Math.abs(y + 1 - player.y) > 20) continue;
+    while (y >= lo && !(solid(x, y, z, true) && !isWater(getBlock(x, y, z)) && !getBlock(x, y + 1, z) && !getBlock(x, y + 2, z))) y--;
+    if (y < lo || Math.abs(y + 1 - player.y) > 20 || wxSnowAt(x, y + 1, z) >= 2) continue;
     if (deep ? !skyExposure(x, y + 1, z, new Map()) && !lightAt(x, y + 1, z) : spotLight(x, y + 1, z) < 0.25) return [x + 0.5, y + 1, z + 0.5];
   }
   return null;
@@ -14374,7 +14858,7 @@ function spawnCows() {
 function standSpot(x, y, z) {
   const bx = Math.floor(x), bz = Math.floor(z);
   for (let by = Math.floor(y) + 2; by >= Math.floor(y) - 3; by--)
-    if (solid(bx, by - 1, bz) && !isWater(getBlock(bx, by - 1, bz)) && !solid(bx, by, bz) && !solid(bx, by + 1, bz)) return by;
+    if (solid(bx, by - 1, bz, true) && !isWater(seenBlock(bx, by - 1, bz)) && !solid(bx, by, bz, true) && !solid(bx, by + 1, bz, true) && wxSnowAt(bx, by, bz) < 2) return by;
   return null;
 }
 const turnBy = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -14590,11 +15074,11 @@ function animalSpot(type, x, z) {
   let y = WY - 1;
   while (y > 0 && !getBlock(x, y, z)) y--;
   const top = getBlock(x, y, z);
-  if (getBlock(x, y + 1, z) || getBlock(x, y + 2, z)) return null;
+  if (getBlock(x, y + 1, z) || getBlock(x, y + 2, z) || wxSnowAt(x, y + 1, z) >= 2) return null;
   if (type === 'duck') {
-    if (!isWater(top)) return null;
+    if (!isWater(top) || seenBlock(x, y, z) === ICE) return null;
     let land = false;
-    for (let dz = -3; dz <= 3 && !land; dz++) for (let dx = -3; dx <= 3 && !land; dx++) { const b = getBlock(x + dx, y, z + dz); land = !!b && !isWater(b) && solid(x + dx, y, z + dz); }
+    for (let dz = -3; dz <= 3 && !land; dz++) for (let dx = -3; dx <= 3 && !land; dx++) { const b = getBlock(x + dx, y, z + dz); land = !!b && !isWater(b) && solid(x + dx, y, z + dz, true); }
     return land ? [x + 0.5, y + 0.6, z + 0.5] : null;
   }
   if (!animalGround(type, top)) return null;
@@ -15099,7 +15583,7 @@ function updateMobs(dt) {
       // hop up one-block steps; turn around at anything taller
       if (m.bumped && m.onGround) {
         const fx = Math.floor(m.x - Math.sin(m.yaw) * (m.half + 0.3)), fz = Math.floor(m.z - Math.cos(m.yaw) * (m.half + 0.3)), fy = Math.floor(m.y);
-        if (solid(fx, fy, fz) && !isFence(getBlock(fx, fy, fz)) && !solid(fx, fy + 1, fz) && !solid(fx, fy + 2, fz)) m.vy = 7.5;   // (never over a fence)
+        if (solid(fx, fy, fz, true) && !isFence(getBlock(fx, fy, fz)) && !solid(fx, fy + 1, fz, true) && !solid(fx, fy + 2, fz, true)) m.vy = 7.5;   // (never over a fence)
         else if (m.flee <= 0) m.turnTo = m.yaw + Math.PI * (0.6 + Math.random() * 0.8);
       }
     }
@@ -15504,11 +15988,16 @@ addEventListener('mousedown', e => {
   if (e.button === 2 && throwSnowball()) return;   // holding a Snowball: throw it
   let hit = raycast();
   if (!hit) return;
-  let hb = getBlock(hit.x, hit.y, hit.z);
+  let hb = seenBlock(hit.x, hit.y, hit.z);
+  if (WINTER && hb !== getBlock(hit.x, hit.y, hit.z)) {   // (Beta 0.1.7.0) the weather's snow, worked-out ice, an icicle: see winterClick
+    const r = winterClick(e.button, hit, hb, HOTBAR[act]);
+    if (r === true) return;
+    ({ hit, hb } = r);
+  }
   // a single layer of snow is in the way of anything but more snow: aiming at it is aiming at the top of what it lies on
   if (e.button === 2 && BLOCKS[hb] && BLOCKS[hb].layers === 1 && HOTBAR[act] !== SNOW && hit.y > 0) {
     hit = { x: hit.x, y: hit.y - 1, z: hit.z, px: hit.x, py: hit.y, pz: hit.z, n: [0, 1, 0], pt: [hit.pt[0], hit.y, hit.pt[2]] };
-    hb = getBlock(hit.x, hit.y, hit.z);
+    hb = seenBlock(hit.x, hit.y, hit.z);
   }
   // pieces: break just the one you're looking at (or the whole slab / stairs it was put down as)
   if (e.button === 0 && hit.slot !== undefined) {
@@ -15589,6 +16078,7 @@ addEventListener('mousedown', e => {
     if (BLOCKS[hb].sapling && !holding('hoe') && Math.random() < SAPLING.dropChance) collect(BLOCKS[hb].sapling, hit.x, hit.y, hit.z);   // and now and then their sapling
     if (hb === GRAIN_RIPE) for (let n = 1 + (Math.random() < 0.5 ? 1 : 0); n > 0; n--) collect(GRAIN_SEEDS, hit.x, hit.y, hit.z);   // ripe Grain: 1-2 Seeds too
     if (isSnow(hb)) dropSnowballs(BLOCKS[hb].layers, hit.x, hit.y, hit.z);   // snow: 2-4 Snowballs for each layer
+    if (isSnow(hb) && wxLandSpot(hit.x, hit.y, hit.z)) wxAddMark(idx(hit.x, hit.y, hit.z), 0, wxMinute(), true);   // (Beta 0.1.7.0: see Winter)
     if (hb === SNOW_BLOCK) for (let n = 4; n > 0; n--) collect(SNOWBALL, hit.x, hit.y, hit.z);   // a Snow Block: 4
     if (isTorch(hb) && BLOCKS[hb].count > 1) setBlock(hit.x, hit.y, hit.z, withSnow(torchVariant(BLOCKS[hb].wi, BLOCKS[hb].count - 1, BLOCKS[hb].burn), snowIn(hb))); // take one torch off
     else if (snowIn(hb)) setBlock(hit.x, hit.y, hit.z, SNOW);   // (snowlogged: what it held comes out, the snow stays)
@@ -15643,6 +16133,11 @@ addEventListener('mousedown', e => {
       const under = getBlock(bx, by - 1, bz);
       if (by !== hit.y + 1 || there || !(plantsLikeGrass(under) || plantsLikeDirt(under) || under === MUD || under === PEAT || (BLOCKS[id].sand && under === 6))) return;
       setBlock(bx, by, bz, id); Sound.place(id); mobNoise(bx, by, bz); useOne(); return;
+    }
+    if (id === ICICLE) {   // (Beta 0.1.7.0) an Icicle hangs from the block above it: a real one that holds snow and doesn't fall
+      const up = getBlock(bx, by + 1, bz);
+      if (there || !wxHolds(up) || FALLS.has(up)) return;
+      setBlock(bx, by, bz, ICICLE); Sound.place(ICICLE); mobNoise(bx, by, bz); useOne(); return;
     }
     if (BLOCKS[id].shape === 'plant') {   // a flower: planted on top of grass or dirt (a Dead Bush: Sand or Terracotta too, any colour or Fireclay, not chiseled)
       const under = getBlock(bx, by - 1, bz);
@@ -15779,7 +16274,7 @@ function useOne() {
 }
 // survival: what breaking a block gives you. Any of the 4 brick looks gives Bricks, a torch spot gives one torch,
 // water gives nothing.
-const dropFor = b => BLOCKS[b] && BLOCKS[b].drop ? BLOCKS[b].drop : isTorch(b) ? torchDrop(b) : ITEMS.includes(b) && !isWater(b) ? b : 0;
+const dropFor = b => BLOCKS[b] && BLOCKS[b].noDrop ? 0 : BLOCKS[b] && BLOCKS[b].drop ? BLOCKS[b].drop : isTorch(b) ? torchDrop(b) : ITEMS.includes(b) && !isWater(b) ? b : 0;
 // ---- Stage breaking (survival): Stone, ores and logs take no breaking time, but several swings. Each swing breaks some
 // of the block's stages straight away; it stays where it is, cracked to show how far it's gone, until its last stage
 // breaks (and only that gives anything). Holding the button swings again and again. Other blocks break with one click.
@@ -18299,7 +18794,7 @@ addEventListener('pagehide', () => autoSave());
       friends.set(conn.peer, { conn, name, hue, seen: performance.now() });
       setOther(conn.peer, { name, hue, x: player.x + 1, y: player.y, z: player.z, yaw: 0 });
       const save = gatherSave();
-      conn.send({ t: 'welcome', id: conn.peer, idxs: save.idxs, ...(save.i8 ? { i8: true } : {}), [save.wide ? 'idw' : 'ids']: save.ids, pieces: save.pieces, ...(save.pg ? { pg: save.pg } : {}), time: timeOfDay, clock: worldClock, x: player.x + 1, y: player.y, z: player.z, yaw: player.yaw });
+      conn.send({ t: 'welcome', id: conn.peer, idxs: save.idxs, ...(save.i8 ? { i8: true } : {}), [save.wide ? 'idw' : 'ids']: save.ids, pieces: save.pieces, ...(WINTER ? { wxmarks: wxMarkList() } : {}), ...(save.pg ? { pg: save.pg } : {}), time: timeOfDay, clock: worldClock, x: player.x + 1, y: player.y, z: player.z, yaw: player.yaw });
       // everyone's skins: yours, and the other friends' here already
       if (PlayerSkin.url) conn.send(skinMsg('host', PlayerSkin.url));
       for (const [id, s] of skins) if (id !== conn.peer && friends.has(id)) conn.send(skinMsg(id, s));
@@ -18328,6 +18823,12 @@ addEventListener('pagehide', () => autoSave());
         const ate = m && (MOB_TYPES[m.type].cow ? id === GRAIN && feed(m) : isAnimal(m) && ANIMAL_FOOD[m.type].has(id) && feedAnimal(m));
         if (!ate) conn.send({ t: 'give', id });
       }
+    } else if (d.t === 'wxmark') {   // (Beta 0.1.7.0) a friend's winter mark: kept here, and passed on to everyone else
+      if (!WINTER || ![d.i, d.k, d.M].every(Number.isInteger)) return;
+      flush();
+      wxAddMark(d.i, d.k, d.M, false);
+      const msg = { t: 'wxmark', i: d.i, k: d.k, M: d.M };
+      for (const [id, o] of friends) if (id !== conn.peer && o.conn.open) o.conn.send(msg);
     } else if (d.t === 'stime') {   // (a friend's staircase)
       setSunTime(Math.min(1, Math.max(0, +d.time || 0)));
     } else if (d.t === 'skip') {    // (a friend's T: in a creative world only, the same as yours)
@@ -18440,6 +18941,7 @@ addEventListener('pagehide', () => autoSave());
       applyEdits(readIdxs(toBuf(d.idxs), d.i8), d.idw ? new Uint32Array(toBuf(d.idw)) : new Uint8Array(toBuf(d.ids)));   // (idw: 4-byte ids, when the world has blocks past 255; i8: 8-byte block numbers)
       Object.assign(player, { x: d.x, y: d.y, z: d.z, yaw: d.yaw || 0, vx: 0, vy: 0, vz: 0 });
       timeOfDay = d.time; if (isFinite(d.clock)) worldClock = d.clock;
+      if (WINTER) { wxLoadMarks(d.wxmarks); wxWelcomed = true; }   // (Beta 0.1.7.0: the marks as they stand; the host's next ones after them)
       if (EARTH) Earth.joined(() => { worldLoaded = true; refreshUI(); }); else worldLoaded = true;   // (Earthlike: once the land round you has grown)
       if (PlayerSkin.url) hostConn.send(skinMsg(null, PlayerSkin.url));   // your skin, for everyone here
       refreshUI();
@@ -18510,6 +19012,8 @@ addEventListener('pagehide', () => autoSave());
       if (isFinite(d.vx) && isFinite(d.vz)) knockPlayer(Math.max(-8, Math.min(8, +d.vx)), Math.max(-8, Math.min(8, +d.vz)));
     } else if (d.t === 'splat') {
       if ([d.x, d.y, d.z].every(v => isFinite(v))) splatAt(+d.x, +d.y, +d.z);
+    } else if (d.t === 'wxmark' && wxWelcomed) {   // (Beta 0.1.7.0) a winter mark (see Winter), after the welcome
+      if (WINTER && [d.i, d.k, d.M].every(Number.isInteger)) wxAddMark(d.i, d.k, d.M, false);
     }
   }
 
@@ -18538,6 +19042,13 @@ addEventListener('pagehide', () => autoSave());
     gone: new Set(),
     blockChanged(i, id) {
       if (Net.hosting ? friends.size : (Net.client && !Net.applying)) pending.push(i, id);
+    },
+    // (Beta 0.1.7.0) a winter mark made here (see Winter): to everyone (a friend's goes through the host)
+    wxMark(i, k, M) {
+      flush();   // (after the changes made before it)
+      const msg = { t: 'wxmark', i, k, M };
+      if (Net.hosting) { for (const f of friends.values()) if (f.conn.open) f.conn.send(msg); }
+      else if (hostConn && hostConn.open) hostConn.send(msg);
     },
     hitMob(m) { if (hostConn && hostConn.open) hostConn.send({ t: 'hit', k: m.k }); },
     // (host) a Snowball ended here: everyone sees the puff
@@ -18629,6 +19140,8 @@ document.getElementById('game-version').textContent = GAME_VERSION;
   const top = /\/versions\/[^/]+\/[^/]*$/.test(location.pathname) ? '../../' : '';
   link.href = document.getElementById('whatsnew-all').href = top + 'versions.html';
   link.addEventListener('click', e => e.stopPropagation());   // don't start the game when clicking it
+  const clink = document.getElementById('credits-link');   // (Beta 0.1.7.0: the website's credits page, at the top of the site too)
+  clink.href = top + 'credits.html'; clink.addEventListener('click', e => e.stopPropagation());
 
   // ---- What's new: the change log ----
   // When you open a newer version than you've played before, it pops up with everything that changed since then.
@@ -18674,6 +19187,40 @@ document.getElementById('game-version').textContent = GAME_VERSION;
   }
   document.getElementById('whatsnew-close').addEventListener('click', () => { panel.style.display = 'none'; });
   document.getElementById('mm-whatsnew').addEventListener('click', () => showChanges(null));
+  // ---- Credits (Beta 0.1.7.0): who made CubeLand, the games it takes ideas from, and the outside code it's built with, with that
+  // code's full license texts (the same text as the website's credits.html, and the desktop version's) ----
+  {
+    // (Beta 0.1.7.0) the credits (made by mk-credits.py from one source, the same text as the website's credits.html)
+    const CREDITS = [["h", "DIRECTOR AND INVESTOR"], ["p", "DannyMashX"], ["h", "ORIGINAL ART"], ["p", "DannyMashX"], ["h", "PROGRAMMING, MORE ART AND SOUNDS"], ["p", "Claude, an AI by Anthropic"], ["h", "IDEAS FROM OTHER GAMES"], ["p", "CubeLand takes ideas from these, but none of their art, sounds or names."], ["li", "Minecraft (Mojang Studios): the block game CubeLand grew from, including grass coloured by its biome, crops that grow at random moments, an armor bar that shows only when you wear armor, Zombies and Skeletons, the stonecutter behind our Cutter, the bundle behind our Linen Bag, and the classic block-game style of our sounds."], ["li", "The Plastic texture pack for Minecraft: Legacy Console Edition: the moulded-toy feel of CubeLand's pictures."], ["li", "TerraFirmaCraft (a Minecraft mod) and Vintage Story (Anuko): the grounded, true-to-life feel of Earthlike worlds: rocks and soils that fit their place, a real climate, seasonal farming, and Rocks for your first tools."], ["li", "Immersive Weathering (a Minecraft mod): a world that ages, with burnt land after fires and other weathering."], ["li", "Terraria (Re-Logic): blood moons and solar eclipses as times when monsters come out."], ["li", "And the real Earth: its plates, climate, seasons, moon and eclipses."], ["h", "NO CODE FROM THEM"], ["p", "No code from any of the games, mods or packs that inspired CubeLand was used. CubeLand's code was written for CubeLand. The only outside code is the open-source software listed below, used under its licenses."], ["h", "BUILT WITH (open-source software; full license texts ship with the game)"], ["s", "Desktop edition:"], ["li", "Godot Engine: MIT License. Copyright (c) 2014-present Godot Engine contributors; (c) 2007-2014 Juan Linietsky, Ariel Manzur. Plus the third-party parts Godot includes (listed from the engine itself)."], ["li", ".NET: MIT License. Copyright (c) .NET Foundation and Contributors."], ["li", "WebRTC plugin for Godot (webrtc-native): MIT License. Copyright (c) 2018 Godot Engine. It includes:"], ["li2", "libdatachannel and libjuice (Paul-Louis Ageneau): Mozilla Public License 2.0"], ["li2", "libsrtp (Cisco Systems): BSD 3-Clause"], ["li2", "Mbed TLS (the Mbed TLS Contributors): Apache License 2.0"], ["li2", "plog (Sergey Podobry): MIT License"], ["li2", "usrsctp (Randall Stewart and Michael Tuexen): BSD 3-Clause"], ["s", "Web edition:"], ["li", "three.js r128: MIT License. Copyright (c) 2010-2021 three.js authors."], ["li", "PeerJS 1.5.4: MIT License. Copyright (c) 2015 Michelle Bu and Eric Zhang. It includes:"], ["li2", "webrtc-adapter (the WebRTC project authors and the adapter.js project authors): BSD 3-Clause"], ["li2", "sdp (Philipp Hancke): MIT License"], ["li2", "EventEmitter3 (Arnout Kazemier): MIT License"], ["li2", "js-binarypack (Eric Zhang): MIT License"], ["p", "Services: GitHub Pages and GitHub Releases (where the game lives), the PeerJS server (helps friends find each other), Metered (multiplayer relay)."], ["h", "THANK YOU"], ["p", "Thank you for playing CubeLand!"], ["p", "CubeLand is not affiliated with Mojang Studios, Microsoft, Anuko, Re-Logic or the makers of the mods and packs named here. Their names belong to their owners."]];
+    const LICENSE_TEXTS = [["three.js r128", "The MIT License\n\nCopyright \u00a9 2010-2021 three.js authors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["PeerJS 1.5.4", "Copyright (c) 2015 Michelle Bu and Eric Zhang, http://peerjs.com\n\n(The MIT License)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["webrtc-adapter (in PeerJS)", "Copyright (c) 2014, The WebRTC project authors. All rights reserved.\nCopyright (c) 2018, The adapter.js project authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n\n  * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.\n\n  * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.\n\n  * Neither the name of Google nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."], ["sdp (in PeerJS)", "Copyright (c) 2017 Philipp Hancke\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["EventEmitter3 (in PeerJS)", "The MIT License (MIT)\n\nCopyright (c) 2014 Arnout Kazemier\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["js-binarypack (in PeerJS)", "Copyright (c) 2012 Eric Zhang, http://binaryjs.com\n\n(The MIT License)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."]];
+    const cp = document.getElementById('credits'), body = document.getElementById('credits-text'), lic = document.getElementById('credits-licenses');
+    cp.addEventListener('click', e => e.stopPropagation());
+    let ul = null, sub = null;
+    for (const [k, t] of CREDITS) {
+      if (k === 'li2') {   // (a list inside the last item: the parts a piece of software includes)
+        if (!sub) { sub = document.createElement('ul'); ul.lastElementChild.append(sub); }
+        const li = document.createElement('li'); li.textContent = t; sub.append(li);
+        continue;
+      }
+      sub = null;
+      if (k === 'li') {
+        if (!ul) { ul = document.createElement('ul'); body.append(ul); }
+        const li = document.createElement('li'); li.textContent = t; ul.append(li);
+        continue;
+      }
+      ul = null;
+      const el = document.createElement(k === 'h' ? 'h3' : k === 's' ? 'h4' : 'p'); el.textContent = t; body.append(el);
+    }
+    for (const [name, text] of LICENSE_TEXTS) {
+      const h = document.createElement('h4'); h.textContent = name;
+      const pre = document.createElement('pre'); pre.textContent = text;
+      lic.append(h, pre);
+    }
+    const lb = document.getElementById('credits-lic');
+    document.getElementById('mm-credits').addEventListener('click', () => { lic.hidden = true; lb.textContent = 'License texts'; cp.style.display = 'flex'; cp.querySelector('.panel').scrollTop = 0; });
+    document.getElementById('credits-close').addEventListener('click', () => { cp.style.display = 'none'; });
+    lb.addEventListener('click', () => { lic.hidden = !lic.hidden; lb.textContent = lic.hidden ? 'License texts' : 'Hide license texts'; if (!lic.hidden) lic.scrollIntoView({ block: 'start' }); });
+  }
   if (seen && compareVersions(GAME_VERSION, seen) > 0) showChanges(seen);
   // remember the newest version you've played (an older version never lowers it)
   if (!seen || compareVersions(GAME_VERSION, seen) > 0) { try { localStorage.setItem(SEEN_KEY, GAME_VERSION); } catch (e) {} }
@@ -19051,7 +19598,7 @@ const Earth = (() => {
   function install(m, dirty) {
     const { cx, cz } = m, k = cz * NCX + cx;
     if (world.grown(cx, cz)) return false;
-    world.install(cx, cz, m);
+    world.install(cx, cz, m); if (WINTER) wxColumnChanged(cx, cz);
     grownCols.add(k);
     earthStairPieces(cx, cz);   // (Beta 0.1.5.5)
     let torch = false;
@@ -19116,7 +19663,7 @@ const Earth = (() => {
   function release(cx, cz) {
     farmRelease(cx, cz);   // (Beta 0.1.6.5: its crops wait, from the last minute they were stepped)
     for (let cy = 0; cy < NCY; cy++) { const ck = chunkKey(cx, cy, cz); if (chunkPartsAt(ck)) groupsDirty.add(groupOf(ck)); rebuildSoon.delete(ck); }
-    world.release(cx, cz); grownCols.delete(cz * NCX + cx);
+    world.release(cx, cz); grownCols.delete(cz * NCX + cx); if (WINTER) wxColumnChanged(cx, cz);
   }
   // a column whose crops have caught up: its chunks (held till now) go to be built
   function requeue(cx, cz) {
@@ -19259,6 +19806,7 @@ function frame(now) {
   if (worldLoaded && settings.autosave && performance.now() - lastSave > 30000) saveWorld();   // auto save every 30 seconds
   if (worldLoaded && (locked || invOpen || Net.hosting)) { tickDrying(dt); tickFurnaces(dt); tickTorches(dt); tickFarm(dt); }   // (not while paused)
   if (worldLoaded) { tickEverSparks(dt); spinSaw(dt); tickDoorSwings(dt); slideRivers(dt); seasonTick(); }
+  if (WINTER && worldLoaded) { wxPump(); tickIcicleFalls(dt); }   // (Beta 0.1.7.0: see Winter)
   pumpRebuildSoon();
   if (EARTH) Earth.tick(dt);   // (Earthlike: the land round the players)
   if (EARTH && worldLoaded) farmCatchPump();   // (and the crops of land just grown again catching up, a few milliseconds a frame)
@@ -19393,7 +19941,7 @@ function frame(now) {
   const hit = locked ? raycast() : null;
   outline.visible = !!hit;
   if (hit) {
-    const hb = getBlock(hit.x, hit.y, hit.z);
+    const hb = seenBlock(hit.x, hit.y, hit.z);
     if (hit.slot !== undefined) {  // outline just the piece you're looking at (or the slab / stairs it's part of)
       const g = shapeAt(pieceMap.get(idx(hit.x, hit.y, hit.z)) || [], hit.slot);
       const lo = [1, 1, 1], hi = [0, 0, 0];
@@ -19404,7 +19952,7 @@ function frame(now) {
       outline.scale.set(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
       outline.position.set(hit.x + (lo[0] + hi[0]) / 2, hit.y + (lo[1] + hi[1]) / 2, hit.z + (lo[2] + hi[2]) / 2);
     } else if (hitBox(hb) || isFence(hb)) {       // outline just the torch sticks (or the rock, a door's panel, a fence's post and sides)
-      const bs = isFence(hb) ? fenceBoxes(hit.x, hit.y, hit.z, 1, false) : [hitBox(hb)];
+      const bs = isFence(hb) ? fenceBoxes(hit.x, hit.y, hit.z, 1, false) : [hb === ICICLE ? seenBox(hb, hit.x, hit.y, hit.z) : hitBox(hb)];
       const bx = [0, 1, 2].map(k => Math.min(...bs.map(b => b[k]))).concat([3, 4, 5].map(k => Math.max(...bs.map(b => b[k]))));
       outline.scale.set(bx[3] - bx[0], bx[4] - bx[1], bx[5] - bx[2]);
       outline.position.set(hit.x + (bx[0] + bx[3]) / 2, hit.y + (bx[1] + bx[4]) / 2, hit.z + (bx[2] + bx[5]) / 2);
@@ -19455,7 +20003,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   }
   HOTBAR[act] = keep;
   table('numbers', { STACK_MAX, SMELT_TIME, BURN_TIMES, FARM, CROPS: CROP, SAPLING, DURABILITY, ARMOR_DURABILITY, ARMOR_SHARE, PICK_TIER, STRATA_PICKAXE, PICK_STAGES,
-    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS, SEASONLOOK, FARMSEASON });
+    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS, SEASONLOOK, FARMSEASON, SNOW: WSN, ICE: WIC });
   // smelting: the fuel and the smelts by key, in the Kiln's and Foundry's order (the deep layers' smelts, tall: true, are
   // in SMELTS only while tall worlds are on, so they're also checked on their own against the strata)
   const S = D.smelting, key = id => blockKey(id) || `(no block ${id})`, sd = [];
@@ -19588,7 +20136,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   // blocks: each row against the block the game has (its pictures by name, the blocks it names by key). Ids are whole numbers
   // 1-4095 (pieces keep a block in 12 bits), each used once; pictures is one name or 3 (side, top, bottom) or 4 (and front).
   const BL = D.blocks, bd = [];
-  const BLOCK_FIELDS = ['id', 'name', 'pictures', 'icon', 'transparent', 'noCollide', 'liquid', 'shape', 'box', 'drop', 'places', 'handDrop', 'item', 'food',
+  const BLOCK_FIELDS = ['id', 'name', 'pictures', 'icon', 'transparent', 'noCollide', 'liquid', 'shape', 'box', 'drop', 'noDrop', 'places', 'handDrop', 'item', 'food',
     'tool', 'material', 'damage', 'pick', 'layer', 'level', 'front', 'facing', 'lit', 'wall', 'wi', 'count', 'burn', 'axis', 'layers', 'soil', 'wet', 'fert',
     'stage', 'dye', 'armor', 'pack', 'belt', 'tools', 'piece', 'form', 'of', 'snowed', 'inner', 'needs', 'shovel', 'leaves', 'sound', 'inventory', 'look', 'log', 'fruit', 'hinge', 'open', 'half', 'grows', 'sand', 'sapling',
     'crop', 'top', 'plants', 'returns', 'bag', 'full', 'earthlike', 'falls', 'tint', 'water', 'flow', 'pace', 'in', 'stack', 'live', 'frames',

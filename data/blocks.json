@@ -139,6 +139,7 @@
     {"id": 724, "name": "Linen Bag", "pictures": "linen_bag", "item": true, "bag": true, "full": "linen_bag_full"},
     {"id": 744, "name": "Clock", "pictures": "clock_0", "item": true, "stack": 1, "live": "clock", "frames": ["clock_0", "clock_1", "clock_2", "clock_3", "clock_4", "clock_5", "clock_6", "clock_7"]},
     {"id": 745, "name": "Calendar", "pictures": "calendar_spring", "item": true, "stack": 1, "live": "season", "frames": ["calendar_spring", "calendar_summer", "calendar_autumn", "calendar_winter"]},
+    {"id": 5108, "name": "Icicle", "pictures": "icicle", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.2, 0, 0.2, 0.8, 1, 0.8], "sound": "glass", "noDrop": true, "inventory": true},
     {"id": 3722, "name": "Cantaloupe", "pictures": ["cantaloupe_side", "cantaloupe_top", "cantaloupe_top"], "drop": "cantaloupe_slice", "sound": "wood", "inventory": true},
     {"id": 3723, "name": "Dead Bush", "pictures": "dead_bush", "transparent": true, "noCollide": true, "shape": "plant", "box": [0.2, 0, 0.2, 0.8, 0.7, 0.8], "handDrop": ["stick", 0, 2], "sound": "grass", "inventory": true},
     {"id": 3740, "name": "Linen Cloth", "pictures": "linen_cloth", "sound": "grass", "inventory": true},
@@ -917,8 +918,8 @@
   "EARTH_GROUND": [
     { "id": 3920, "name": "Tundra Moss", "pictures": "tundra_moss", "sound": "grass", "shovel": true, "inventory": true, "earthlike": true },
     { "id": 3921, "name": "Permafrost", "pictures": "permafrost", "sound": "dirt", "shovel": true, "inventory": true, "earthlike": true },
-    { "id": 3922, "name": "Glacier Ice", "pictures": "glacier_ice", "sound": "glass", "needs": "pickaxe", "inventory": true, "earthlike": true },
-    { "id": 3923, "name": "Blue Ice", "pictures": "blue_ice", "sound": "glass", "needs": "pickaxe", "inventory": true, "earthlike": true },
+    { "id": 3922, "name": "Glacier Ice", "pictures": "glacier_ice", "sound": "glass", "needs": "pickaxe", "noDrop": true, "inventory": true, "earthlike": true },
+    { "id": 3923, "name": "Blue Ice", "pictures": "blue_ice", "sound": "glass", "needs": "pickaxe", "noDrop": true, "inventory": true, "earthlike": true },
     { "id": 3924, "name": "Frozen Crust", "pictures": "frozen_crust", "sound": "snow", "shovel": true, "inventory": true, "earthlike": true },
     { "id": 3925, "name": "Frost-Split Stone", "pictures": "frost_split_stone", "sound": "rock", "needs": "pickaxe", "inventory": true, "earthlike": true },
     { "id": 3926, "name": "Lichen Stone", "pictures": "lichen_stone", "sound": "rock", "needs": "pickaxe", "inventory": true, "earthlike": true },

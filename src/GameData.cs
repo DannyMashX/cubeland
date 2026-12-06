@@ -47,7 +47,12 @@ public sealed class NumbersData
 	public CloudNumbers CLOUDS;          // (Beta 0.1.6.3) Earthlike's clouds
 	public SeasonLookNumbers SEASONLOOK; // (Beta 0.1.6.4) the seasons' looks
 	public FarmSeasonNumbers FARMSEASON; // (Beta 0.1.6.5) seasonal farming
+	public SnowNumbers SNOW;             // (Beta 0.1.7.0) snow on the ground
+	public IceNumbers ICE;               // (Beta 0.1.7.0) freezing water and icicles
 }
+// (Beta 0.1.7.0) winter (see Winter.cs and numbers.json's notes)
+public sealed class SnowNumbers { public int unit, fallDiv, meltAt, meltDiv, rainDiv, clearAt, layers, leafLayers, underLayers, salt; public int[] drift; }
+public sealed class IceNumbers { public int freezeBelow, openAbove, dripAt, meltAbove, salt, noneBelow; }
 // the day and the calendar (Beta 0.1.6.1): see data/numbers.json's _notes
 public sealed class ClockNumbers
 {
@@ -233,6 +238,7 @@ public sealed class BlockRow
 	public JsonElement pictures;       // one name (every side), or [side, top, bottom] / [side, top, bottom, front]
 	public string icon;                // its hotbar picture, if not the first one
 	public bool transparent, noCollide, item, liquid, lit;
+	public bool noDrop;                // (Beta 0.1.7.0) an inventory block that gives nothing when broken (the Icicle)
 	public float[] box;
 	public JsonElement[] handDrop;     // [key, fewest, most]
 	public int food, damage, level, layers, facing, axis, pick, layer, wi, count, burn, pack, belt, tools;

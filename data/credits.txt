@@ -1,0 +1,44 @@
+# DIRECTOR AND INVESTOR
+DannyMashX
+
+# ORIGINAL ART
+DannyMashX
+
+# PROGRAMMING, MORE ART AND SOUNDS
+Claude, an AI by Anthropic
+
+# IDEAS FROM OTHER GAMES
+CubeLand takes ideas from these, but none of their art, sounds or names.
+- Minecraft (Mojang Studios): the block game CubeLand grew from, including grass coloured by its biome, crops that grow at random moments, an armor bar that shows only when you wear armor, Zombies and Skeletons, the stonecutter behind our Cutter, the bundle behind our Linen Bag, and the classic block-game style of our sounds.
+- The Plastic texture pack for Minecraft: Legacy Console Edition: the moulded-toy feel of CubeLand's pictures.
+- TerraFirmaCraft (a Minecraft mod) and Vintage Story (Anuko): the grounded, true-to-life feel of Earthlike worlds: rocks and soils that fit their place, a real climate, seasonal farming, and Rocks for your first tools.
+- Immersive Weathering (a Minecraft mod): a world that ages, with burnt land after fires and other weathering.
+- Terraria (Re-Logic): blood moons and solar eclipses as times when monsters come out.
+- And the real Earth: its plates, climate, seasons, moon and eclipses.
+
+# NO CODE FROM THEM
+No code from any of the games, mods or packs that inspired CubeLand was used. CubeLand's code was written for CubeLand. The only outside code is the open-source software listed below, used under its licenses.
+
+# BUILT WITH (open-source software; full license texts ship with the game)
+: Desktop edition:
+- Godot Engine: MIT License. Copyright (c) 2014-present Godot Engine contributors; (c) 2007-2014 Juan Linietsky, Ariel Manzur. Plus the third-party parts Godot includes (listed from the engine itself).
+- .NET: MIT License. Copyright (c) .NET Foundation and Contributors.
+- WebRTC plugin for Godot (webrtc-native): MIT License. Copyright (c) 2018 Godot Engine. It includes:
+  - libdatachannel and libjuice (Paul-Louis Ageneau): Mozilla Public License 2.0
+  - libsrtp (Cisco Systems): BSD 3-Clause
+  - Mbed TLS (the Mbed TLS Contributors): Apache License 2.0
+  - plog (Sergey Podobry): MIT License
+  - usrsctp (Randall Stewart and Michael Tuexen): BSD 3-Clause
+: Web edition:
+- three.js r128: MIT License. Copyright (c) 2010-2021 three.js authors.
+- PeerJS 1.5.4: MIT License. Copyright (c) 2015 Michelle Bu and Eric Zhang. It includes:
+  - webrtc-adapter (the WebRTC project authors and the adapter.js project authors): BSD 3-Clause
+  - sdp (Philipp Hancke): MIT License
+  - EventEmitter3 (Arnout Kazemier): MIT License
+  - js-binarypack (Eric Zhang): MIT License
+Services: GitHub Pages and GitHub Releases (where the game lives), the PeerJS server (helps friends find each other), Metered (multiplayer relay).
+
+# THANK YOU
+Thank you for playing CubeLand!
+
+CubeLand is not affiliated with Mojang Studios, Microsoft, Anuko, Re-Logic or the makers of the mods and packs named here. Their names belong to their owners.

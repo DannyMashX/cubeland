@@ -3202,3 +3202,4 @@
 5050	hornfels_gravel
 5051	sandstone_gravel
 5089	withered_crop
+5108	icicle

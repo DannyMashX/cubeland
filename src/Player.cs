@@ -26,7 +26,7 @@ public class Player
 	{
 		if (x < 0 || z < 0 || x >= World.WX || z >= World.WZ || y < 0) { into.Add(new Aabb(new Vector3(x, y, z), Vector3.One)); return; }   // the world's edge
 		if (y >= World.WY) return;
-		int id = W.Blocks.Get(x, y, z);
+		int id = W.See(x, y, z);
 		if (id == 0) return;
 		if (Blocks.IsPieces(id))
 		{
@@ -63,7 +63,7 @@ public class Player
 				for (int x = x0 - 1; x <= x1 + 1; x++)
 				{
 					bool inside = x >= x0 && x <= x1 && z >= z0 && z <= z1, under = y < (int)MathF.Floor(min.Y);
-					int id = World.Inside(x, y, z) ? W.Blocks.Get(x, y, z) : 0;
+					int id = World.Inside(x, y, z) ? W.See(x, y, z) : 0;
 					if (Blocks.IsFence(id)) { if (inside) SolidBoxes(x, y, z, doorScratch); }
 					else if (under) continue;
 					else if (Blocks.IsDoor(id)) { if (inside || Blocks.B[id].Open == 1) SolidBoxes(x, y, z, doorScratch); }
@@ -125,8 +125,8 @@ public class Player
 	// water at a point in the world (counting how high the surface is in that block)
 	public bool WaterAt(float x, float y, float z)
 	{
-		int fx = (int)MathF.Floor(x), fy = (int)MathF.Floor(y), fz = (int)MathF.Floor(z), b = W.GetBlock(fx, fy, fz);
-		return Blocks.IsWater(b) && y - fy < Blocks.WaterHeight(b, W.GetBlock(fx, fy + 1, fz));
+		int fx = (int)MathF.Floor(x), fy = (int)MathF.Floor(y), fz = (int)MathF.Floor(z), b = W.See(fx, fy, fz);
+		return Blocks.IsWater(b) && y - fy < Blocks.WaterHeight(b, W.See(fx, fy + 1, fz));
 	}
 
 	// what happened this frame, for sounds and fall damage
@@ -152,8 +152,8 @@ public class Player
 		if (!Flying)
 		{
 			float share = 1; int wb = 0;
-			if (WaterAt(Pos.X, Pos.Y + 0.9f, Pos.Z)) wb = W.GetBlock((int)MathF.Floor(Pos.X), (int)MathF.Floor(Pos.Y + 0.9f), (int)MathF.Floor(Pos.Z));
-			else if (WaterAt(Pos.X, Pos.Y + 0.2f, Pos.Z)) { wb = W.GetBlock((int)MathF.Floor(Pos.X), (int)MathF.Floor(Pos.Y + 0.2f), (int)MathF.Floor(Pos.Z)); share = 0.5f; }
+			if (WaterAt(Pos.X, Pos.Y + 0.9f, Pos.Z)) wb = W.See((int)MathF.Floor(Pos.X), (int)MathF.Floor(Pos.Y + 0.9f), (int)MathF.Floor(Pos.Z));
+			else if (WaterAt(Pos.X, Pos.Y + 0.2f, Pos.Z)) { wb = W.See((int)MathF.Floor(Pos.X), (int)MathF.Floor(Pos.Y + 0.2f), (int)MathF.Floor(Pos.Z)); share = 0.5f; }
 			if (wb == Blocks.FallingWater) falling = true;
 			else if (Blocks.RiverCurrent(wb, out cx, out cz)) { cx *= share; cz *= share; }
 		}
@@ -198,7 +198,7 @@ public class Player
 	public int BlockUnder()
 	{
 		// feet in a layer of snow (or in a block with snow round it): you're walking in the snow
-		int feet = W.GetBlock((int)MathF.Floor(Pos.X), (int)MathF.Floor(Pos.Y + 0.01f), (int)MathF.Floor(Pos.Z));
+		int feet = W.See((int)MathF.Floor(Pos.X), (int)MathF.Floor(Pos.Y + 0.01f), (int)MathF.Floor(Pos.Z));
 		if (Blocks.IsSnow(feet) || Blocks.SnowIn(feet) > 0) return Blocks.Snow;
 		foreach (var (dx, dz) in new[] { (0f, 0f), (-Half, -Half), (Half, -Half), (-Half, Half), (Half, Half) })
 		{
@@ -226,7 +226,7 @@ public class Player
 			foreach (var (ax, az) in Beside)
 			{
 				int nx = x + ax, nz = z + az;
-				if (!World.Inside(nx, y, nz) || Blocks.Get(W.Blocks.Get(nx, y, nz)) is not { Shape: "door", Open: 1 }) continue;
+				if (!World.Inside(nx, y, nz) || Blocks.Get(W.See(nx, y, nz)) is not { Shape: "door", Open: 1 }) continue;
 				if (DoorPartIn(nx, y, nz, x, z, o, d, maxDist) is not { } hd) continue;
 				if (h is not { } hh || (hd.Pt - o).LengthSquared() < (hh.Pt - o).LengthSquared()) h = hd;
 			}
@@ -241,7 +241,7 @@ public class Player
 	// the part of the door at (dx, y, dz)'s panel inside the cell (cx, y, cz), aimed at (the hit is the door)
 	Hit? DoorPartIn(int dx, int y, int dz, int cx, int cz, Vector3 o, Vector3 d, float maxDist)
 	{
-		int id = W.Blocks.Get(dx, y, dz); var bx = Blocks.B[id].Box;
+		int id = W.See(dx, y, dz); var bx = Blocks.B[id].Box;
 		float x0 = MathF.Max(dx + bx[0], cx), x1 = MathF.Min(dx + bx[3], cx + 1), z0 = MathF.Max(dz + bx[2], cz), z1 = MathF.Min(dz + bx[5], cz + 1);
 		if (x0 >= x1 || z0 >= z1 || !RayBox(o, d, new Vector3(x0, y + bx[1], z0), new Vector3(x1, y + bx[4], z1), out float t, out int axis) || t > maxDist) return null;
 		int nx = 0, ny = 0, nz = 0;
@@ -251,7 +251,7 @@ public class Player
 	Hit? HitInCell(int x, int y, int z, Vector3 o, Vector3 d, float maxDist)
 	{
 		if (!World.Inside(x, y, z)) return null;
-		int id = W.Blocks.Get(x, y, z);
+		int id = W.See(x, y, z);
 		if (id == 0 || Blocks.B[id].Liquid) return null;
 		var b = Blocks.B[id];
 		if (b.Shape == "door") return DoorPartIn(x, y, z, x, z, o, d, maxDist);   // (just its part in its own block: the rest is aimed at from the cells it reaches into)
@@ -274,6 +274,7 @@ public class Player
 		}
 		else if (b.Shape == "torch") { var bx = ChunkMesher.TorchGeo(id).Box; Try(bx[0], bx[1], bx[2], bx[3], bx[4], bx[5], -1); }
 		else if (b.Shape == "fence") { foreach (var bx in Blocks.FenceBoxes(Blocks.FenceMask(W.GetBlock, x, y, z), false)) Try(bx[0], bx[1], bx[2], bx[3], bx[4], bx[5], -1); }   // (its post and rails)
+		else if (id == World.Icicle && W.IcicleStage(x, y, z) == 1) Try(0.2f, 0.5f, 0.2f, 0.8f, 1, 0.8f, -1);   // (Beta 0.1.7.0: a short icicle, its top half)
 		else if (b.Box != null) Try(b.Box[0], b.Box[1], b.Box[2], b.Box[3], b.Box[4], b.Box[5], -1);
 		else Try(0, 0, 0, 1, 1, 1, -1);
 		if (b.Snowed > 0 && b.Shape is "torch" or "plant" or "flat") Try(0, 0, 0, 1, 1 / 8f, 1, -1);   // (snow-logged: its snow can be aimed at too)

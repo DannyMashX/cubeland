@@ -660,7 +660,7 @@ public partial class Main
 			int y = World.WY - 1;
 			while (y > 0 && world.GetBlock(x, y, z) == 0) y--;
 			int top = world.GetBlock(x, y, z);
-			if (!(top == Blocks.Grass || (grassy || EarthMobGrass) && GrassFor(top)) || world.GetBlock(x, y + 1, z) != 0 || world.GetBlock(x, y + 2, z) != 0) continue;
+			if (!(top == Blocks.Grass || (grassy || EarthMobGrass) && GrassFor(top)) || world.GetBlock(x, y + 1, z) != 0 || world.GetBlock(x, y + 2, z) != 0 || world.WeatherSnowAt(x, y + 1, z) >= 2) continue;
 			return new Vector3(x + 0.5f, y + 1, z + 0.5f);
 		}
 		return null;
@@ -682,7 +682,7 @@ public partial class Main
 			int lo = Math.Max(1, (int)MathF.Floor(player.Pos.Y) - 20);
 			if (top < lo) continue;
 			int y = lo + rnd.Next(top - lo + 1);
-			while (y >= lo && !(world.Solid(x, y, z) && !Blocks.IsWater(world.GetBlock(x, y, z)) && world.GetBlock(x, y + 1, z) == 0 && world.GetBlock(x, y + 2, z) == 0)) y--;
+			while (y >= lo && !(world.MobSolid(x, y, z) && !Blocks.IsWater(world.GetBlock(x, y, z)) && world.GetBlock(x, y + 1, z) == 0 && world.GetBlock(x, y + 2, z) == 0 && world.WeatherSnowAt(x, y + 1, z) < 2)) y--;
 			if (y < lo || Math.Abs(y + 1 - player.Pos.Y) > 20) continue;
 			if (deep ? world.SkyExposure(x, y + 1, z, null) == 0 && world.LightAt(x, y + 1, z) == 0 : SpotLight(x, y + 1, z) < 0.25f) return new Vector3(x + 0.5f, y + 1, z + 0.5f);
 		}
@@ -707,7 +707,7 @@ public partial class Main
 	{
 		int x0 = (int)MathF.Floor(x - m.Half), x1 = (int)MathF.Floor(x + m.Half - 1e-6f), z0 = (int)MathF.Floor(z - m.Half), z1 = (int)MathF.Floor(z + m.Half - 1e-6f);
 		int y0 = (int)MathF.Floor(y), y1 = (int)MathF.Floor(y + m.Height - 1e-6f);
-		for (int yy = y0; yy <= y1; yy++) for (int zz = z0; zz <= z1; zz++) for (int xx = x0; xx <= x1; xx++) if (world.Solid(xx, yy, zz)) return true;
+		for (int yy = y0; yy <= y1; yy++) for (int zz = z0; zz <= z1; zz++) for (int xx = x0; xx <= x1; xx++) if (world.MobSolid(xx, yy, zz)) return true;   // (Beta 0.1.7.0: wading through worked-out snow)
 		return false;
 	}
 	// a mob's voice from where it stands: fades out by ~28 blocks
@@ -889,7 +889,7 @@ public partial class Main
 				if (m.Bumped && m.OnGround)
 				{
 					int fx = (int)MathF.Floor(m.X - MathF.Sin(m.Yaw) * (m.Half + 0.3f)), fz = (int)MathF.Floor(m.Z - MathF.Cos(m.Yaw) * (m.Half + 0.3f)), fy = (int)MathF.Floor(m.Y);
-					if (world.Solid(fx, fy, fz) && !Blocks.IsFence(world.GetBlock(fx, fy, fz)) && !world.Solid(fx, fy + 1, fz) && !world.Solid(fx, fy + 2, fz)) m.Vy = 7.5f;   // (never onto a fence)
+					if (world.MobSolid(fx, fy, fz) && !Blocks.IsFence(world.GetBlock(fx, fy, fz)) && !world.MobSolid(fx, fy + 1, fz) && !world.MobSolid(fx, fy + 2, fz)) m.Vy = 7.5f;   // (never onto a fence)
 					else if (m.Flee <= 0) m.TurnTo = m.Yaw + MathF.PI * (0.6f + (float)rnd.NextDouble() * 0.8f);
 				}
 			}

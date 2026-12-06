@@ -12,6 +12,7 @@ public partial class Main
 
 	// survival: what breaking a block gives you
 	static int DropFor(int b) =>
+		Blocks.Get(b) is { NoDrop: true } ? 0 :   // (Beta 0.1.7.0: the Icicle, Glacier Ice and Blue Ice give nothing)
 		Blocks.Get(b) is { } d && d.Drop > 0 ? d.Drop : Blocks.IsTorch(b) ? Blocks.TorchDrop(b) :
 		Array.IndexOf(Blocks.Items, b) >= 0 && !Blocks.IsWater(b) ? b : 0;   // (Red Bricks' other looks drop Red Bricks: their drop)
 	void Collect(int id, int x, int y, int z) { if (!Survival || id == 0 || Blocks.Get(id) == null) return; if (netClient) { inv.Give(id); return; } drops.Add(id, x + 0.5f, y + 0.3f, z + 0.5f); }
@@ -155,6 +156,7 @@ public partial class Main
 		}
 		if (h.Y <= 0) return;   // the bottom of the world can't be broken
 		int hb = h.Id;
+		if (world.WorkedOut(h.X, h.Y, h.Z)) { if (BreakWorkedOut(h)) return; hb = world.GetBlock(h.X, h.Y, h.Z); }   // (Beta 0.1.7.0)
 		bool natural = Natural(h.X, h.Y, h.Z);   // (as the world grew it: nobody has put it down or changed it)
 		bool staged = StageBreakingOn && natural;   // (stage breaking: held back for now, see StageBreakingReady)
 		if (NeedTool(hb, staged)) return;
@@ -184,10 +186,31 @@ public partial class Main
 		else { world.SetBlock(h.X, h.Y, h.Z, 0); world.DropTorchesAround(h.X, h.Y, h.Z, DropFor); }
 		if (b.Shape == "door") BreakDoorHalf(h.X, h.Y, h.Z, b);   // (a door: its other half goes too)
 		if (b.Crop == "corn") BreakCornHalf(h.X, h.Y, h.Z, b);    // (Corn: both halves go, with one harvest)
+		if (Blocks.IsSnow(hb) && world.Weather != null) world.AddWinterMark(World.Idx(h.X, h.Y, h.Z), 0, Cubeland.Weather.Minute(sky.Clock), true);   // (Beta 0.1.7.0: the land's own snow dug: the weather's doesn't come straight back either)
 		WearTool(cost);
 		if (Survival && TreeFellingOn && natural && Blocks.IsLogBlock(hb) && !NaturalLog(h.X, h.Y - 1, h.Z)) Fell(h.X, h.Y, h.Z);   // (a tree's bottom log: the whole tree comes down)
 	}
 
+	// (Beta 0.1.7.0) worked-out snow, ice or an icicle broken: nothing real changes (only the land's own snow layers there go, as
+	// an edit), and it leaves a mark until it ends by rule, sent to everyone. False: a snow-logged thing, broken as usual
+	bool BreakWorkedOut(Player.Hit h)
+	{
+		int seen = h.Id, raw = world.GetBlock(h.X, h.Y, h.Z), k;
+		if (Blocks.B[seen].Snowed > 0 && raw != 0) return false;
+		if (seen == Blocks.Ice) k = 1;   // (it gives nothing, like any Ice: the user, 2026-12-06)
+		else if (seen == World.Icicle) k = 2;
+		else if (Blocks.IsSnow(seen))
+		{
+			k = 0;
+			for (int n = Blocks.SnowballsFor(Blocks.B[seen].Layers, rnd); n > 0; n--) Collect(Blocks.Snowball, h.X, h.Y, h.Z);
+			if (Blocks.IsSnow(raw)) world.SetBlock(h.X, h.Y, h.Z, 0);
+		}
+		else return false;
+		Sound.I?.Break(seen);
+		WearTool(BreakWear(seen));
+		world.AddWinterMark(World.Idx(h.X, h.Y, h.Z), k, Cubeland.Weather.Minute(sky.Clock), true);
+		return true;
+	}
 	// a ripe crop besides Grain (its harvest: data/numbers.json CROPS; Corn's top: as the bottom), or a Cantaloupe (its slices),
 	// broken: what it gives, in place of its drop (false: it isn't one)
 	bool Harvest(int b, int x, int y, int z)
@@ -260,6 +283,9 @@ public partial class Main
 		// holding food: eat it (survival); holding Fire Essence: it lifts the gloom
 		if (FeedCow() || FeedAnimalClick() || UseFireEssence() || Eat() || ThrowSnowball()) return;
 		if (player.Raycast() is not { } h) return;
+		// (Beta 0.1.7.0) worked-out snow (but more snow goes on it) or an icicle is in the way like empty space, at any depth
+		if (world.WorkedOut(h.X, h.Y, h.Z) && (Blocks.IsSnow(h.Id) && inv.Held != Blocks.Snow || h.Id == World.Icicle) && h.Y > 0)
+			h = new Player.Hit { X = h.X, Y = h.Y - 1, Z = h.Z, Ny = 1, Sub = -1, Id = world.See(h.X, h.Y - 1, h.Z), Pt = new Vector3(h.Pt.X, h.Y, h.Pt.Z) };
 		// a single layer of snow is in the way of anything but more snow: aiming at it is aiming at the top of what it lies on
 		if (Blocks.Get(h.Id)?.Layers == 1 && inv.Held != Blocks.Snow && h.Y > 0)
 			h = new Player.Hit { X = h.X, Y = h.Y - 1, Z = h.Z, Ny = 1, Sub = -1, Id = world.GetBlock(h.X, h.Y - 1, h.Z), Pt = new Vector3(h.Pt.X, h.Y, h.Pt.Z) };
@@ -349,6 +375,12 @@ public partial class Main
 			if (Blocks.B[pid].Grows != null)
 			{   // a sapling: on top of Grass, Dirt, Snowy Grass, Swamp Grass, Mud or Peat, or an Earthlike soil (Palm, Orange and Palo Verde on Sand too), into air
 				if (by != h.Y + 1 || there != 0 || !SaplingGround(world.GetBlock(bx, by - 1, bz), Blocks.B[pid].Sand)) return;
+				world.SetBlock(bx, by, bz, pid); Placed(pid); return;
+			}
+			if (pid == World.Icicle)
+			{   // (Beta 0.1.7.0) an icicle hangs from the block above it: one that holds snow and doesn't fall
+				int up = world.GetBlock(bx, by + 1, bz);
+				if (there != 0 || !World.HoldsSnow(up) || Falling.Falls.Contains(up)) return;
 				world.SetBlock(bx, by, bz, pid); Placed(pid); return;
 			}
 			if (Blocks.B[pid].Shape == "plant")

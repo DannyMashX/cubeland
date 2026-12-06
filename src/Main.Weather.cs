@@ -27,6 +27,7 @@ public partial class Main
 		{   // (test: --weather=KIND[,R] forces the weather everywhere: clear, cloudy, rain, snow, thunder, blizzard, fog, sandstorm)
 			weatherArgDone = true;
 			if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--weather=")) is { } wa) ForceWeather(wa[10..]);
+			world.WinterOff = OS.GetCmdlineUserArgs().Contains("--nowinter");   // (test: the land as 0.1.6.5 showed it)
 		}
 		var p = player.Pos; Here = w.Now(p.X, p.Z, sky.Clock); sky.ClearHere = Here.Kind == Weather.Clear;   // (Beta 0.1.6.3: auroras want a clear sky)
 		if ((indoorsTimer -= dt) <= 0) { indoorsTimer = 0.25f; indoorsTarget = IndoorsAt(p); }
@@ -35,6 +36,15 @@ public partial class Main
 		player.Wind = WindAt(p.X, p.Z);
 		WeatherLooks(dt);
 		SeasonLooksTick();   // (Beta 0.1.6.4)
+		world.TickWinter(p.X, p.Z, (int)RenderBlocks + 32, WinterBudgetMs);   // (Beta 0.1.7.0: snow, ice and icicles near you)
+	}
+	const double WinterBudgetMs = 3;
+	// (Beta 0.1.7.0) a falling icicle at p: does it hit you? (Survival: a quarter heart)
+	bool IcicleHits(Vector3 p)
+	{
+		var q = player.Pos;
+		if (MathF.Abs(p.X - q.X) > 0.6f || MathF.Abs(p.Z - q.Z) > 0.6f || p.Y < q.Y || p.Y > q.Y + 1.8f) return false;
+		HurtPlayer(1); return true;
 	}
 	// (test) force the weather everywhere ("" or "off": the real weather again)
 	public void ForceWeather(string spec)

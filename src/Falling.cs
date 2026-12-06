@@ -36,10 +36,11 @@ public partial class Falling : Node3D
 	public Block Add(int id, int x, float y, int z)
 	{
 		shader ??= GD.Load<Shader>("res://src/item.gdshader");
-		var model = Atlas.BoxModel(id);
+		bool plant = Blocks.Get(id)?.Shape == "plant";   // (Beta 0.1.7.0: a falling icicle)
+		var model = plant ? default : Atlas.BoxModel(id);
 		var mat = new ShaderMaterial { Shader = shader };
-		mat.SetShaderParameter("tex", model.tex);
-		var mesh = new MeshInstance3D { Mesh = model.mesh, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+		mat.SetShaderParameter("tex", plant ? Atlas.IconTexture(id) : model.tex);
+		var mesh = new MeshInstance3D { Mesh = plant ? PlantMesh() : model.mesh, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
 		AddChild(mesh);
 		var f = new Block { K = ++count, Id = id, X = x, Y = y, Ty = y, Z = z, Mesh = mesh, Mat = mat };
 		Place(f);
@@ -47,6 +48,40 @@ public partial class Falling : Node3D
 		return f;
 	}
 	public void Remove(Block f) { f.Mesh.QueueFree(); All.Remove(f); }
+	// (Beta 0.1.7.0) a plant's picture on two crossed planes, 1 unit tall, centred, as the world draws plants (without the nudge)
+	static ArrayMesh plantMesh;
+	static ArrayMesh PlantMesh()
+	{
+		if (plantMesh != null) return plantMesh;
+		var st = new SurfaceTool(); st.Begin(Mesh.PrimitiveType.Triangles);
+		float r = 0.45f * MathF.Sqrt(0.5f) * 1.4f;
+		foreach (var (ax, az) in new[] { (1, 1), (1, -1) })
+		{
+			var c = new[] { (0, 0), (1, 0), (0, 1), (1, 1) };
+			foreach (int i in new[] { 0, 1, 3, 0, 3, 2 })
+			{
+				var (u, v) = c[i]; float d = (u * 2 - 1) * r;
+				st.SetColor(Colors.White); st.SetUV(new Vector2(u, 1 - v)); st.AddVertex(new Vector3(d * ax, v - 0.5f, d * az));
+			}
+		}
+		return plantMesh = st.Commit();
+	}
+	// (Beta 0.1.7.0) an icicle coming away: every game drops its own (nothing is sent). It breaks to nothing where it lands, and
+	// IcicleHits says whether it hit this game's own player (who is hurt)
+	public readonly List<Block> Icicles = new();
+	public Func<Vector3, bool> IcicleHits;
+	public void AddIcicle(int x, int y, int z) { var f = Add(World.Icicle, x, y, z); All.Remove(f); Icicles.Add(f); }
+	void UpdateIcicles(float dt)
+	{
+		foreach (var f in Icicles.ToArray())
+		{
+			f.Vy = Math.Max(-40, f.Vy - 30 * dt);
+			float ny = f.Y + f.Vy * dt; bool done = IcicleHits?.Invoke(new Vector3(f.X + 0.5f, ny, f.Z + 0.5f)) == true;
+			for (int c = (int)MathF.Ceiling(f.Y) - 1; c >= (int)MathF.Floor(ny) && !done; c--) if (c < 0 || W.Solid(f.X, c, f.Z) && W.See(f.X, c, f.Z) != Blocks.Snow) done = true;   // (on the first block that's solid to you)
+			if (done) { f.Mesh.QueueFree(); Icicles.Remove(f); Sound.I?.Break(World.Icicle); continue; }
+			f.Y = ny; Place(f);
+		}
+	}
 
 	// it lands with its bottom at y: whatever small thing was there pops off (a torch goes out), and it becomes a block again
 	void Land(Block f, int y)
@@ -69,6 +104,7 @@ public partial class Falling : Node3D
 
 	public void Update(float dt)
 	{
+		UpdateIcicles(dt);
 		if (!Client)
 		{
 			// loose blocks come away

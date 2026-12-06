@@ -115,7 +115,7 @@ public partial class Main
 		int y = World.WY - 1;
 		while (y > 0 && world.GetBlock(x, y, z) == 0) y--;
 		int top = world.GetBlock(x, y, z);
-		if (world.GetBlock(x, y + 1, z) != 0 || world.GetBlock(x, y + 2, z) != 0) return null;
+		if (world.GetBlock(x, y + 1, z) != 0 || world.GetBlock(x, y + 2, z) != 0 || world.WeatherSnowAt(x, y + 1, z) >= 2) return null;
 		if (type == "duck")
 		{
 			if (!Blocks.IsWater(top)) return null;
