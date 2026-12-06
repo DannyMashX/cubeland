@@ -1,5 +1,22 @@
 [
     {
+        "version": "Beta 0.1.7.0",
+        "title": "Skies and Seasons",
+        "folder": "beta-0.1.7.0",
+        "date": "2026-12-06",
+        "url": "https://github.com/DannyMashX/cubeland/releases/download/desktop-beta-0.1.7.0/CubeLand-Beta-0.1.7.0-windows.zip",
+        "size": 78709450,
+        "exe": "CubeLand-Beta-0.1.7.0-windows/CubeLand.exe",
+        "changes": [
+            "New: Snow settles on the land. Through a cold spell it builds up layer by layer, drifts deeper on the sheltered side of walls, lies on leaves and buries small plants. Dig it for Snowballs; fresh snow fills the hole at the next snowfall, and it all melts away in the thaw.",
+            "New: Ponds and lakes freeze over in the cold, and you can walk across them (rivers keep flowing). Breaking the ice gives nothing, and the hole freezes over again the next day.",
+            "New: Icicles hang under the edges of roofs when the snow on them drips. Break one and it grows back the next day; break the roof above one and it falls (a quarter heart if it hits you in Survival). In Creative you can hang Icicles yourself under any block that holds snow, and those stay all year.",
+            "Changed: Glacier Ice and Blue Ice now give nothing when broken, like all other ice.",
+            "New: a Credits page in the main menu and on the website.",
+            "Fixed: in the desktop version, when a host lost its link to the multiplayer server, friends already in the game were dropped about 30 seconds later. Now they keep playing, and the host reconnects so new friends can still join."
+        ]
+    },
+    {
         "version": "Beta 0.1.6.5",
         "folder": "beta-0.1.6.5",
         "date": "2026-11-30",
