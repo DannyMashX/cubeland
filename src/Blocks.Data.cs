@@ -22,7 +22,7 @@ public static partial class Blocks
 	public static bool ShownEarthForm(int piece) => piece is >= 4500 and < 5030;
 	// every table in the file, in its order there (the row tables, then the doors as they stand, the snow-logged blocks and the
 	// pieces and shapes, then Earthlike's)
-	public static readonly string[] FileTables = RowTables.Concat(new[] { "DOORS", "SNOWY", "FORMS" }).Concat(EarthRowTables).Concat(new[] { "EARTH_DOORS", "EARTH_FORMS" }).ToArray();
+	public static readonly string[] FileTables = RowTables.Concat(new[] { "DOORS", "SNOWY", "FORMS" }).Concat(EarthRowTables).Concat(new[] { "EARTH_DOORS", "EARTH_FORMS", "HERDS" }).ToArray();   // (HERDS: Beta 0.1.8.0's rows, last)
 	public static BlockRow[] RowTable(BlocksData d, string name) => (BlockRow[])typeof(BlocksData).GetField(name).GetValue(d) ?? Array.Empty<BlockRow>();
 	// every row, table by table
 	public static List<BlockRow> AllRows(BlocksData d) => RowTables.SelectMany(t => RowTable(d, t)).ToList();
@@ -53,6 +53,7 @@ public static partial class Blocks
 		Stack = r.stack, Live = r.live, Frames = r.frames != null ? pics(r.frames) : null,
 		Earthlike = r.earthlike, Falls = r.falls, NoDrop = r.noDrop, Tint = r.tint, Water = r.water, In = r.@in, Flow = r.flow ?? -1, Pace = r.pace,
 		Season = SeasonLook.SeasonCode(r.season), Bloom = r.bloom, Straw = r.straw, LitterTop = r.litter,
+		Living = r.living, Kind = r.kind, Step = r.step, Face = r.face,
 	};
 	// the key a row goes by: DataKeys' rules, from the block it makes (a flat block is "#placed" when its drop is the item of the
 	// same name). A key two rows share can't be pointed at (-1).

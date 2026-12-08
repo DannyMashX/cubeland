@@ -27,7 +27,7 @@ public partial class Main
 	EarthCol Drawer()
 	{   // (the world's land: its trees grow as its saplings do; and its staircases)
 		var d = drawers.TryTake(out var o) ? o : new EarthCol(world.Plan, new WorldGen(world, world.Gen.Seed, 4) { Land = world.Gen.Land, BiomeScale = world.Gen.BiomeScale });
-		d.Stairs = earthStairs; return d;
+		d.Stairs = earthStairs; d.QList = world.Gen.Land == 9; return d;   // (Beta 0.1.8.0: a land 9 world lists Q's spots, for spread-in)
 	}
 
 	// the columns the land grows round: yours, and (hosting) every player's
@@ -85,7 +85,7 @@ public partial class Main
 						int k = cz * World.NCX + cx;
 						if (drawing.Contains(k) || world.ColumnGrown(cx, cz)) continue;
 						drawing.Add(k);
-						Task.Run(() => { var d = Drawer(); try { drawn.Enqueue((cx, cz, World.Prepare(d.Draw(cx, cz)))); } finally { drawers.Add(d); } });
+						Task.Run(() => { var d = Drawer(); try { var g = World.Prepare(d.Draw(cx, cz)); g.Q = d.QFlat(); drawn.Enqueue((cx, cz, g)); } finally { drawers.Add(d); } });
 					}
 		if ((dropCheck += dt) < 1) return;
 		dropCheck = 0;
@@ -123,7 +123,7 @@ public partial class Main
 		var cols = new World.GrownColumn[want.Count];
 		Parallel.For(0, want.Count, new ParallelOptions { MaxDegreeOfParallelism = GrowWorkers }, n =>
 		{
-			var d = Drawer(); try { cols[n] = World.Prepare(d.Draw(want[n].cx, want[n].cz)); } finally { drawers.Add(d); }
+			var d = Drawer(); try { cols[n] = World.Prepare(d.Draw(want[n].cx, want[n].cz)); cols[n].Q = d.QFlat(); } finally { drawers.Add(d); }
 		});
 		for (int n = 0; n < want.Count; n++) { world.InstallColumn(want[n].cx, want[n].cz, cols[n]); grownCols.Add(want[n].cz * World.NCX + want[n].cx); }
 	}

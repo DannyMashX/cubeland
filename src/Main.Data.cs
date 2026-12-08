@@ -40,6 +40,7 @@ public partial class Main
 		if (args.Contains("--cloudnowtest")) { CloudField.CloudNowTest(); any = true; }   // (Beta 0.1.6.3: the mixed games' CLOUDNOW line)
 		if (args.Contains("--stormtest")) { CloudField.StormTest(); any = true; }   // (Beta 0.1.6.3: cloud draft 3b's storm tops)
 		if (args.Contains("--seasontest")) { SeasonTest(); any = true; }   // (Beta 0.1.6.4: see Main.SeasonTest.cs)
+		if (args.Contains("--bushtest")) { BushTest(); any = true; }   // (Beta 0.1.8.0: see Main.BushTest.cs)
 		if (args.Contains("--farmtest")) { FarmTest(); any = true; }   // (Beta 0.1.6.5: see Main.FarmTest.cs)
 		if (args.Contains("--snowtest")) { SnowTest(); any = true; }   // (Beta 0.1.7.0: see Main.WinterTest.cs)
 		if (args.Contains("--weathertest")) { WeatherTest(); any = true; }   // (Beta 0.1.6.2: see Main.WeatherTest.cs)
@@ -155,6 +156,8 @@ public partial class Main
 		}
 		void SameList<T>(string what, T[] file, T[] game) { if (file == null || !file.SequenceEqual(game)) found.Add($"{what}: file [{(file == null ? "" : string.Join(", ", file))}], game [{string.Join(", ", game)}]"); }
 		Same("STACK_MAX", n.STACK_MAX, Blocks.StackMaxOf(Blocks.Stone));
+		if (n.HIDDEN_STEPS == null || n.HIDDEN_STEPS.Any(s => Array.IndexOf(Blocks.StepNames, s) < 0)) found.Add($"HIDDEN_STEPS: each one of {string.Join(", ", Blocks.StepNames)} (file [{string.Join(", ", n.HIDDEN_STEPS ?? Array.Empty<string>())}])");   // (Beta 0.1.8.0)
+		foreach (var s in n.HIDDEN_STEPS ?? Array.Empty<string>()) if (!Enumerable.Range(1, Blocks.MaxId - 1).Any(i => Blocks.Get(i)?.Step == s)) found.Add($"HIDDEN_STEPS: {s} is a step no blocks.json row has");
 		Same("SMELT_TIME", n.SMELT_TIME, Kilns.SmeltTime);
 		for (int k = 0; k < 2; k++) SameList($"BURN_TIMES[{k}]", n.BURN_TIMES?.ElementAtOrDefault(k), World.BurnTimes[k]);
 		Same("FARM.stageTime", n.FARM?.stageTime, World.StageTime); Same("FARM.stageHits", n.FARM?.stageHits, World.StageHits);
@@ -737,7 +740,7 @@ public partial class Main
 		var inFile = doc.RootElement.EnumerateObject().Select(p => p.Name).Where(Blocks.FileTables.Contains).ToList();
 		if (plant) inFile.Reverse();   // (a table out of its place)
 		if (!inFile.SequenceEqual(Blocks.FileTables.Where(inFile.Contains))) found.Add($"blocks: the tables should come in the order {string.Join(", ", Blocks.FileTables)}, not {string.Join(", ", inFile)}");
-		var tables = Blocks.RowTables.Concat(Blocks.EarthRowTables).Select(t => (t, rows: Blocks.RowTable(d, t))).ToList();
+		var tables = Blocks.RowTables.Concat(Blocks.EarthRowTables).Append("HERDS").Select(t => (t, rows: Blocks.RowTable(d, t))).ToList();
 		var all = tables.SelectMany(x => x.rows.Select(r => (x.t, r))).ToList();
 		foreach (var g in all.GroupBy(x => x.r.id).Where(g => g.Count() > 1)) found.Add($"blocks: id {g.Key} is used {g.Count()} times ({string.Join(", ", g.Select(x => $"{x.t} {x.r.name}"))})");
 		foreach (var (t, r) in all.Where(x => x.r.id < 1 || x.r.id > 8191)) found.Add($"{t}: id {r.id} ({r.name}) isn't 1-8191");
@@ -769,7 +772,16 @@ public partial class Main
 			if (Blocks.RowKey(r, want, itemSlugs) is var rk && DataKeys.KeyOf(r.id) is var gk && rk != gk) found.Add($"{t} {r.id} ({r.name}): its key is \"{rk}\", but the game's block {r.id} is \"{gk}\"");
 			// (fields only the families have, which desktop finds by number: only on the blocks that are those)
 			if (t != "SOILS" && (r.soil || r.wet || r.fert)) found.Add($"{t} {r.id} ({r.name}): soil, wet and fert are only for SOILS");
-			if (t != "GRAIN" && t != "CROPS" && r.stage != 0) found.Add($"{t} {r.id} ({r.name}): stage is only for GRAIN and CROPS");
+			if (t != "GRAIN" && t != "CROPS" && r.living == null && r.stage != 0) found.Add($"{t} {r.id} ({r.name}): stage is only for GRAIN, CROPS and living blocks");
+			// (Beta 0.1.8.0, HERDS: living blocks at their numbers, kinds and faces only where they belong, steps by name)
+			if ((r.living != null || r.kind != null || r.step != null || r.face != 0 || r.shape == "lichen") && t != "HERDS") found.Add($"{t} {r.id} ({r.name}): living, kind, face, step and the lichen shape are only for HERDS");
+			if (r.living is not (null or "bush" or "lichen" or "mussel")) found.Add($"{t} {r.id} ({r.name}): living is bush, lichen or mussel, not {r.living}");
+			if (r.living == "lichen" && (r.face is < 0 or > 5 || r.stage is < 0 or > 3 || r.id != Blocks.LichenBlock + r.face * 4 + r.stage || r.shape != "lichen")) found.Add($"{t} {r.id} ({r.name}): Lichen is 3970 + face (0-5) x 4 + stage (0-3), shape lichen");
+			if ((r.living == "lichen") != (r.shape == "lichen") || r.living != "lichen" && r.face != 0) found.Add($"{t} {r.id} ({r.name}): the lichen shape and face are lichen's");
+			if (r.living == "bush" && (Array.IndexOf(Blocks.BushKinds, r.kind) is var bk && bk < 0 || r.stage is < 0 or > 3 || r.id != Blocks.BushBlock + bk * 4 + r.stage)) found.Add($"{t} {r.id} ({r.name}): a bush is 5061 + its kind ({string.Join(", ", Blocks.BushKinds)}) x 4 + stage (0-3)");
+			if (r.living == "mussel" && (r.stage is < 0 or > 2 || r.id != Blocks.MusselBed + r.stage || r.shape != "flat" || !r.water)) found.Add($"{t} {r.id} ({r.name}): a Mussel Bed is 5090 + stage (0-2), flat, in water");
+			if (r.kind != null && r.living == null && (Array.IndexOf(Blocks.JarKinds, r.kind) is var jk && jk < 0 || r.id != Blocks.ButterflyJar + jk)) found.Add($"{t} {r.id} ({r.name}): a Butterfly Jar is 3725 + its kind ({string.Join(", ", Blocks.JarKinds)})");
+			if (r.step != null && Array.IndexOf(Blocks.StepNames, r.step) < 0) found.Add($"{t} {r.id} ({r.name}): step is one of {string.Join(", ", Blocks.StepNames)}, not {r.step}");
 			if (t != "CROPS" && r.crop != null || r.top && t is not ("CROPS" or "EARTH_PLANTS")) found.Add($"{t} {r.id} ({r.name}): crop is only for CROPS, and top for CROPS and EARTH_PLANTS");
 			// (Earthlike's: earthlike on every row of the EARTH_ tables and RIVER_WATER but the shown rocks and gravels, and only theirs; flow and pace only river
 			// water's, each at 3891 + 8 x pace + flow (3915 falling: flow 8, pace 2); in only an ore's in EARTH_ROCKS, a key word;
@@ -779,7 +791,7 @@ public partial class Main
 			if (t == "RIVER_WATER" && (r.flow is < 0 or > 8 || r.pace is < 0 or > 2 || r.id != (r.flow == 8 ? 3915 : 3891 + 8 * r.pace + r.flow) || (r.flow == 8 && r.pace != 2) || !r.liquid || r.level != 0))
 				found.Add($"RIVER_WATER {r.id}: should be 3891 + 8 x pace + flow (0-7; 3915 falling, flow 8 pace 2), liquid, level 0 (it's flow {r.flow}, pace {r.pace})");
 			if (r.@in != null && (t != "EARTH_ROCKS" || !System.Text.RegularExpressions.Regex.IsMatch(r.@in, "^[a-z0-9_]+$"))) found.Add($"{t} {r.id} ({r.name}): in (an ore's rock) is only for EARTH_ROCKS' ores, a key word like granite, not \"{r.@in}\"");
-			if ((r.water || r.top && t == "EARTH_PLANTS") && (t != "EARTH_PLANTS" || r.shape != "plant")) found.Add($"{t} {r.id} ({r.name}): water and a plant's top are for EARTH_PLANTS' plants (shape plant)");
+			if ((r.water || r.top && t == "EARTH_PLANTS") && !(t == "EARTH_PLANTS" && r.shape == "plant" || t == "HERDS" && !r.top && (r.shape == "plant" || r.living == "mussel"))) found.Add($"{t} {r.id} ({r.name}): water and a plant's top are for EARTH_PLANTS' plants (shape plant), and water for HERDS' plants and Mussel Beds");
 			if (t == "CROPS" && r.id != 5089 && (r.crop == null || r.stage is < 0 or > 3 || (r.top && (r.crop != "corn" || r.stage < 2)))) found.Add($"CROPS {r.id} ({r.name}): a crop needs its crop and a stage 0-3 (top: Corn's, stages 2 and 3)");
 			if ((t is "FENCES" or "EARTH_FENCES") != (r.shape == "fence") || (t is "FENCES" or "EARTH_FENCES" && r.of == null)) found.Add($"{t} {r.id} ({r.name}): fences (shape fence, with of) are FENCES' and EARTH_FENCES' rows, and only theirs");
 		}
@@ -1076,12 +1088,14 @@ public partial class Main
 				if (Blocks.IsLeaves(id) != fd.Leaves) found.Add($"{at}: leaves in the game {Blocks.IsLeaves(id)}, in the file {fd.Leaves}");
 				if (Sound.MatOf(id) != (fd.Sound ?? "stone")) found.Add($"{at}: sounds like {Sound.MatOf(id)} in the game, {fd.Sound ?? "stone (left out)"} in the file");
 				if (string.Join(" ", Blocks.LooksOf(id)) is var gl && string.Join(" ", FileLooks(id)) is var fl && gl != fl) found.Add($"{at}: looks {gl} in the game, {fl} in the file");
-				if (fd.Inventory && fd.Snowed == 0 && (fd.Layer <= 1 || World.TallWorlds) && (WorldGen.EarthlikeOn || !fd.Earthlike)) fileItems.Add(id);
+				if (fd.Inventory && fd.Snowed == 0 && (fd.Layer <= 1 || World.TallWorlds) && (WorldGen.EarthlikeOn || !fd.Earthlike) && !FileHidden(fd.Step)) fileItems.Add(id);
 			}
+			// (Beta 0.1.8.0) a row whose step is still in numbers.json's HIDDEN_STEPS (read from the file) isn't offered
+			bool FileHidden(string step) => step != null && Array.IndexOf(GameData.Read<NumbersData>("numbers")?.HIDDEN_STEPS ?? Array.Empty<string>(), step) >= 0;
 			string Ids(IEnumerable<int> ids) => string.Join(", ", ids.Order());
 			if (Ids(Blocks.Items) is var gi && Ids(fileItems) is var fi && gi != fi)
 				found.Add($"Items: the game's are [{Ids(Blocks.Items.Except(fileItems))}] beyond the file's, the file's [{Ids(fileItems.Except(Blocks.Items))}] beyond the game's");
-			var fileCreative = fileItems.Concat(all.Where(x => (x.r.item && (WorldGen.EarthlikeOn || !x.r.earthlike)) || x.r.shape == "torch" && x.r.wi == 0 && x.r.count == 1).Select(x => x.r.id)).ToHashSet();
+			var fileCreative = fileItems.Concat(all.Where(x => (x.r.item && (WorldGen.EarthlikeOn || !x.r.earthlike) && !FileHidden(x.r.step)) || x.r.shape == "torch" && x.r.wi == 0 && x.r.count == 1).Select(x => x.r.id)).ToHashSet();
 			if (Ids(AllCreative()) is var gc && Ids(fileCreative) is var fc && gc != fc)
 				found.Add($"the creative inventory: the game's has [{Ids(AllCreative().Except(fileCreative))}] beyond Items, the item rows and each kind of torch, which have [{Ids(fileCreative.Except(AllCreative()))}] beyond it");
 		}

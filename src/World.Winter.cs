@@ -105,7 +105,8 @@ public partial class World
 			if (wc != null && wc.Edited) Settle(wc, x >> 4, z >> 4);
 			if (wc != null && y >= wc.MinY && y <= wc.MaxY && wc.Shown.TryGetValue(WKey(x & 15, y, z & 15), out int s)) return s;
 		}
-		return Blocks.Get(x, y, z);
+		int r = Blocks.Get(x, y, z);
+		return Bushes.Leafy(r) ? BushShown(x, y, z, r) : r;   // (Beta 0.1.8.0: a bush shows its day's stage)
 	}
 	// an icicle's stage (1 short, 2 full; a placed one is always full), 0 if none
 	public int IcicleStage(int x, int y, int z)
@@ -151,6 +152,12 @@ public partial class World
 	static bool OneBlockPlant(int b) => B.Get(b) is { Shape: "plant", NoCollide: true, Top: false, Grows: null, Crop: null } d
 		&& (d.Box == null || d.Box[4] < 1) && b != WitheredCrop && !B.IsAnyCrop(b);
 	static bool IsSnowLayer(int b) => b >= B.Snow && b < B.SnowBlock;
+	// (Beta 0.1.8.0) lichen: on the floor (face 0) it's buried by snow like a plant; on a side or a ceiling (faces 1-5) the walk
+	// down (and under leaves) and each spot's above and below reads pass it like air, so snow lies there as in air and shows over
+	// it. The eaves still want real air. (The same as the web version)
+	static bool FloorLichen(int b) => B.Get(b) is { Shape: "lichen", Face: 0 };
+	static bool SideLichen(int b) => B.Get(b) is { Shape: "lichen", Face: > 0 };
+	static int AirIfSide(int b) => SideLichen(b) ? 0 : b;
 	const int NoTop = int.MinValue;
 	// a column's TOP for drifts and eaves: its highest real block that isn't air, walked through or a snow layer (liquids count)
 	int TopAt(int x, int z)
@@ -195,12 +202,12 @@ public partial class World
 			while (y >= 0)
 			{
 				int b = Blocks.Get(x, y, z);
-				if (b == 0) { y--; continue; }
-				int below = y > 0 ? Blocks.Get(x, y - 1, z) : 3;
+				if (b == 0 || SideLichen(b)) { y--; continue; }   // (Beta 0.1.8.0: side and ceiling lichen passed over like air)
+				int below = y > 0 ? AirIfSide(Blocks.Get(x, y - 1, z)) : 3;
 				if (B.CanSnowLog(b) && (B.IsPieces(b) || Holds(below))) { spots.Add(new WSpot { Y = (short)y, Kind = KLogged, Open = !leaves, Id = B.WithSnow(b, 1) }); break; }
-				if (OneBlockPlant(b) && Holds(below)) { spots.Add(new WSpot { Y = (short)y, Kind = KBuried, Open = !leaves }); break; }
+				if ((OneBlockPlant(b) || FloorLichen(b)) && Holds(below)) { spots.Add(new WSpot { Y = (short)y, Kind = KBuried, Open = !leaves }); break; }   // (floor lichen: buried like a plant)
 				if (IsSnowLayer(b)) { spots.Add(new WSpot { Y = (short)y, Kind = KLand, Open = !leaves, L = (byte)B.B[b].Layers }); break; }
-				int above = y + 1 < WY ? Blocks.Get(x, y + 1, z) : 0;
+				int above = y + 1 < WY ? AirIfSide(Blocks.Get(x, y + 1, z)) : 0;
 				if (b == B.Water)
 				{   // still water with air above: it freezes in a FROZEN cell, and then it holds snow (the spot above it)
 					if (above == 0) { wc.WaterY[s] = (short)y; wc.WaterOpen[s] = !leaves; wc.WaterDrift[s] = y + 1 < WY ? DriftAt(x, z, y + 1, tops) : (byte)0; wc.Any = true; }

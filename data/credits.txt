@@ -11,7 +11,7 @@ Claude, an AI by Anthropic
 CubeLand takes ideas from these, but none of their art, sounds or names.
 - Minecraft (Mojang Studios): the block game CubeLand grew from, including grass coloured by its biome, crops that grow at random moments, an armor bar that shows only when you wear armor, Zombies and Skeletons, the stonecutter behind our Cutter, the bundle behind our Linen Bag, and the classic block-game style of our sounds.
 - The Plastic texture pack for Minecraft: Legacy Console Edition: the moulded-toy feel of CubeLand's pictures.
-- TerraFirmaCraft (a Minecraft mod) and Vintage Story (Anuko): the grounded, true-to-life feel of Earthlike worlds: rocks and soils that fit their place, a real climate, seasonal farming, and Rocks for your first tools.
+- TerraFirmaCraft (a Minecraft mod) and Vintage Story (Anuko): the grounded, true-to-life feel of Earthlike worlds: rocks and soils that fit their place, a real climate, seasonal farming, wild berries that ripen with the seasons, and Rocks for your first tools.
 - Immersive Weathering (a Minecraft mod): a world that ages, with burnt land after fires and other weathering.
 - Terraria (Re-Logic): blood moons and solar eclipses as times when monsters come out.
 - And the real Earth: its plates, climate, seasons, moon and eclipses.

@@ -148,15 +148,15 @@ public partial class World
 				var r = CropStep(seed, earth, id, soil, ref t, FarmWarmth(x, z, M), s, x, y, z, B.B[id] is { Crop: "cantaloupe", Stage: 3 } && MelonBeside(x, y, z), duck);
 				if (r == Step.Withers)
 				{
-					if (Inside(x, y + 1, z) && B.Get(GetBlock(x, y + 1, z)) is { Crop: "corn", Top: true }) SetBlock(x, y + 1, z, 0);
-					SetBlock(x, y, z, WitheredCrop); continue;
+					if (Inside(x, y + 1, z) && B.Get(GetBlock(x, y + 1, z)) is { Crop: "corn", Top: true }) SetNatural(x, y + 1, z, 0);
+					SetNatural(x, y, z, WitheredCrop); continue;
 				}
 				if (r == Step.Melon) { if (GrowMelonFrom(x, y, z, MelonStart(seed, x, y, z, s))) UseFertilizer(i - Up); else t = StageHits - 1; }
 				else if (r == Step.Grows)
 				{
 					int next = B.CropNext(id);
 					if (B.B[next] is { Crop: "corn", Stage: 2 } && (!Inside(x, y + 1, z) || GetBlock(x, y + 1, z) != 0)) t = StageHits - 1;   // (Corn grows its top into air only)
-					else { SetBlock(x, y, z, next); if (B.B[next] is { Crop: "corn", Stage: >= 2 } nb) SetBlock(x, y + 1, z, B.CropBlock("corn", nb.Stage, true)); continue; }
+					else { SetNatural(x, y, z, next); if (B.B[next] is { Crop: "corn", Stage: >= 2 } nb) SetNatural(x, y + 1, z, B.CropBlock("corn", nb.Stage, true)); continue; }
 				}
 				Crops[i] = t;
 			}
@@ -176,7 +176,7 @@ public partial class World
 		{
 			var (dx, dz) = sides4[(s0 + k) % 4]; int mx = x + dx, mz = z + dz;
 			if (!Inside(mx, y, mz) || GetBlock(mx, y, mz) != 0 || !B.MelonGround(GetBlock(mx, y - 1, mz))) continue;
-			SetBlock(mx, y, mz, B.Cantaloupe);
+			SetNatural(mx, y, mz, B.Cantaloupe);
 			return true;
 		}
 		return false;

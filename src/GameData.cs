@@ -49,6 +49,7 @@ public sealed class NumbersData
 	public FarmSeasonNumbers FARMSEASON; // (Beta 0.1.6.5) seasonal farming
 	public SnowNumbers SNOW;             // (Beta 0.1.7.0) snow on the ground
 	public IceNumbers ICE;               // (Beta 0.1.7.0) freezing water and icicles
+	public string[] HIDDEN_STEPS;        // (Beta 0.1.8.0) the steps still to come: blocks.json rows with one of these steps are hidden
 }
 // (Beta 0.1.7.0) winter (see Winter.cs and numbers.json's notes)
 public sealed class SnowNumbers { public int unit, fallDiv, meltAt, meltDiv, rainDiv, clearAt, layers, leafLayers, underLayers, salt; public int[] drift; }
@@ -230,6 +231,9 @@ public sealed class BlocksData
 	public BlockRow[] EARTH_GROUND, EARTH_PLANTS, EARTH_ROCKS, EARTH_SOILS, EARTH_GRAVELS, EARTH_WOODS, EARTH_FENCES, RIVER_WATER;
 	public DoorRow[] EARTH_DOORS;
 	public FormRow[] EARTH_FORMS;
+	// (Beta 0.1.8.0 "Herds and Hunters") every new block and item row of the update, read after everything above so nothing before
+	// them moves; a row with a step is hidden (like Earthlike's were) until its release takes it out of numbers.json HIDDEN_STEPS
+	public BlockRow[] HERDS;
 }
 public sealed class BlockRow
 {
@@ -271,6 +275,10 @@ public sealed class BlockRow
 	public string @in;                 // an ore in a rock: the rock (its key's in= state: copper_ore#in=granite)
 	public int? flow;                  // river water: the way it runs (0-7: E, SE, S, SW, W, NW, N, NE; 8 falling)
 	public int pace;                   // river water: 0 gentle, 1 quick, 2 rapids
+	public string living;              // (Beta 0.1.8.0, HERDS) a living block with stages: "bush" (0 bare, 1 leafy, 2 flowering, 3 ripe), "lichen" (0 patchy .. 3 overgrown), "mussel" (0 sparse, 1 thick, 2 crowded)
+	public int face;                   // (HERDS) lichen: the side of its space the block it grows on is (0 floor, 1 ceiling, 2 +x, 3 -x, 4 +z, 5 -z)
+	public string kind;                // (HERDS) a bush's kind; a Butterfly Jar's butterfly (its key's kind= state)
+	public string step;                // (HERDS) the release that shows it: hidden while numbers.json HIDDEN_STEPS has it
 }
 // a SNOWY row: a snow-logged block. It's its inner block (by key) with that block's fields, then this row's own (only drop and
 // box so far), with inner and snowed 1

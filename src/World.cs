@@ -68,7 +68,10 @@ public partial class World
 	// & animals update's world growth (so far: the staircases, Biomes worlds). Until that update is out, more can still be added
 	// to lands 5 and 6. 7 and 8 = lands 5 and 6 with blobs of the new rocks in the Andesite (Earthly Extravaganza, every world type
 	// but Earthlike: WorldGen.RockBlobs). LandVersion: the newest this code knows.
-	public const int LandVersion = 9;   // (9: Earthlike's, gen 4 only)
+	// 9 = Earthlike's (gen 4 only); 10 = land 9 with Q, the Herds and Hunters life (mussel beds, ground lichen, berry bushes,
+	// milkweed: EarthCol.Quest), new Earthlike worlds from Beta 0.1.7.1.
+	public const int LandVersion = 10;
+	public static bool Quest(int land) => land >= 10;   // (lands with Q)
 	public static int ValidLand(int l) => Math.Clamp(l, 0, LandVersion);   // (a saved world keeps the land it was made with, up to the newest)
 	public static bool OreSpread(int land) => land == 2 || land == 4 || land == 6 || land == 8;   // (lands with the ore spread)
 	public static bool RockBlobs(int land) => land == 7 || land == 8;   // (lands with the rock blobs)
@@ -374,7 +377,7 @@ public partial class World
 	// neighbours' edge chunks) built again
 	// a drawn column made ready to go in, on the worker that drew it: packed, with each spot's height (the top block, 0 if none)
 	// and sky top (the top block light can't pass, -1 if none), as InstallColumn would work them out
-	public sealed class GrownColumn { public BlockStore.Column C; public readonly int[] Heights = new int[256]; public readonly short[] Sky = new short[256]; public int Top; }
+	public sealed class GrownColumn { public BlockStore.Column C; public readonly int[] Heights = new int[256]; public readonly short[] Sky = new short[256]; public int Top; public readonly List<int> Beds = new(); public int[] Q; }
 	public static GrownColumn Prepare(int[] col)
 	{
 		var g = new GrownColumn { C = BlockStore.Pack(col, NCY) };
@@ -385,6 +388,7 @@ public partial class World
 			int t = y; while (t >= 0 && (col[t * 256 + s] == 0 || Cubeland.Blocks.B[col[t * 256 + s]].Transparent)) t--;
 			g.Sky[s] = (short)t;
 		}
+		for (int j = 0; j < col.Length; j++) if (IsBed(col[j])) g.Beds.Add(j);   // (Beta 0.1.8.0: its Mussel Beds, y * 256 + z * 16 + x)
 		return g;
 	}
 	public void InstallColumn(int cx, int cz, int[] col) => InstallColumn(cx, cz, Prepare(col));
@@ -412,11 +416,13 @@ public partial class World
 		}
 		ChunkTop[k] = Math.Min(WY, top);
 		RainForgetChunk(cx, cz);
+		MusselInstall(cx, cz, g.Beds);   // (Beta 0.1.8.0)
 		FarmInstall(cx, cz);   // (Beta 0.1.6.5: its farm back in the lists, queued to catch up)
 		WinterTouchColumn(cx, cz);   // (Beta 0.1.7.0)
 		var dirty = ColumnChunks(cx, cz, true);
 		if (torch) Relight(dirty);
 		ChunksChanged?.Invoke(dirty);
+		SpreadInstall(cx, cz, g.Q);   // (Beta 0.1.8.0: a land 9 world: land 10's spots, filled as their days come)
 	}
 	// a column the players have left: its blocks go (its changes stay in Edits)
 	public void ReleaseColumn(int cx, int cz)
@@ -424,6 +430,7 @@ public partial class World
 		if (!Lazy || !Blocks.Grown(cx, cz)) return;
 		FarmRelease(cx, cz);   // (Beta 0.1.6.5: its farm waits, keeping the last minute it was stepped)
 		WinterColumnGone(cx, cz);   // (Beta 0.1.7.0)
+		MusselRelease(cx, cz); spreadCols.Remove(cz * NCX + cx);   // (Beta 0.1.8.0)
 		var dirty = ColumnChunks(cx, cz, false);
 		Blocks.DropColumn(cx, cz);
 		int k = cz * NCX + cx; ChunkTop[k] = 0;
@@ -446,9 +453,14 @@ public partial class World
 	{
 		if (!Inside(x, y, z)) return;
 		long i = Idx(x, y, z); int old = Blocks.Get(x, y, z);
+		bool wasB = BuildCols != null && CountsAsBuild(i);
+		bool bedNat = MusselDown(old, id) && (!Edits.ContainsKey(i) || Grown.Contains(i));   // (Beta 0.1.8.0, below)
 		if (wcols != null && old != id) WinterBeforeEdit(x, y, z, old, id);   // (Beta 0.1.7.0: an icicle under it may fall)
 		Blocks.Set(x, y, z, id);
 		Edits[i] = id; NoteEdit(i); Grown.Remove(i);   // (changed: no longer as a sapling grew it)
+		if (bedNat) Grown.Add(i);   // (Beta 0.1.8.0: a natural Mussel Bed going down a stage stays natural, whoever does it: a harvested bed isn't a build)
+		MusselChanged(i, old, id);   // (Beta 0.1.8.0: the host's list of beds)
+		if (BuildCols != null) Recount(i, wasB);   // (Beta 0.1.8.0: player blocks per column, World.Natural.cs)
 		if (!Cubeland.Blocks.IsPieces(id)) PieceMap.Remove(i);
 		if (Cubeland.Blocks.IsTorch(old)) Torches.Remove(i);
 		if (Cubeland.Blocks.IsTorch(id)) Torches.Add(i);
@@ -587,6 +599,8 @@ public partial class World
 		foreach (var d in Steps6) if (Inside(x + d[0], y + d[1], z + d[2])) FallQueue.Add(Idx(x + d[0], y + d[1], z + d[2]));
 	}
 	static readonly int[][] Sides = { new[] { 1, 0 }, new[] { -1, 0 }, new[] { 0, 1 }, new[] { 0, -1 } };
+	// (Beta 0.1.8.0) a lichen's face (0 floor, 1 ceiling, 2 +x, 3 -x, 4 +z, 5 -z): where the block it grows on is, from it
+	public static readonly int[][] LichenHost = { new[] { 0, -1, 0 }, new[] { 0, 1, 0 }, new[] { 1, 0, 0 }, new[] { -1, 0, 0 }, new[] { 0, 0, 1 }, new[] { 0, 0, -1 } };
 	int WaterWants(int x, int y, int z, int cur)
 	{
 		int W0 = Cubeland.Blocks.Water;
@@ -635,7 +649,9 @@ public partial class World
 				for (int k = Cubeland.Blocks.B[Blocks[i]].Count; k > 0; k--) Drop?.Invoke(Cubeland.Blocks.TorchDrop(Blocks[i]), x, y, z);
 				SetBlock(x, y, z, id); continue;
 			}
-			Blocks.Set(x, y, z, id); Edits[i] = id; NoteEdit(i);
+			bool wasB = BuildCols != null && CountsAsBuild(i);
+			Blocks.Set(x, y, z, id); Edits[i] = id; NoteEdit(i);   // (flowing water never touches Grown, as on web)
+			if (BuildCols != null) Recount(i, wasB);
 			int c = (z / CS) * NCX + x / CS;
 			if (id != 0) ChunkTop[c] = Math.Max(ChunkTop[c], y + 1);
 			MarkDirty(x, y, z, dirty);
@@ -659,6 +675,19 @@ public partial class World
 			else { Snowballs(tx, ty, tz, Cubeland.Blocks.SnowIn(t)); SetBlock(tx, ty, tz, 0); }
 		}
 		int above = GetBlock(x, y + 1, z);
+		if (Bushes.KindOf(above) is int bk and >= 0)
+		{   // (Beta 0.1.8.0) a bush losing its ground: as if broken by hand (its berries if it's shown ripe, else nothing)
+			if (See(x, y + 1, z) == Bushes.Id(bk, 3)) for (int n = BerryCount(bk, Random.Shared); n > 0; n--) Drop?.Invoke(BerryItem(bk), x, y + 1, z);
+			SetBlock(x, y + 1, z, 0); above = 0;
+		}
+		if (IsBed(above)) { SetBlock(x, y + 1, z, Cubeland.Blocks.Water); above = Cubeland.Blocks.Water; }   // (Beta 0.1.8.0: a Mussel Bed losing its floor: nothing, and it's water)
+		for (int f = 0; f < 6; f++)
+		{   // (Beta 0.1.8.0) lichen growing on it falls off with its Lichen (stage + 1), whichever side it's on
+			int lx = x - LichenHost[f][0], ly = y - LichenHost[f][1], lz = z - LichenHost[f][2];
+			if (!Inside(lx, ly, lz) || Cubeland.Blocks.Get(GetBlock(lx, ly, lz)) is not { Shape: "lichen" } ld || ld.Face != f) continue;
+			for (int n = ld.Stage + 1; n > 0; n--) Drop?.Invoke(Cubeland.Blocks.LichenBlock, lx, ly, lz);
+			SetBlock(lx, ly, lz, 0); if (f == 0) above = 0;
+		}
 		if (Cubeland.Blocks.IsTorch(above) && Cubeland.Blocks.B[above].Wall == null) Fall(x, y + 1, z, above);
 		else if (above != Icicle && Cubeland.Blocks.Get(above)?.Shape is "flat" or "plant") { Drop?.Invoke(dropFor(above), x, y + 1, z); Snowballs(x, y + 1, z, Cubeland.Blocks.SnowIn(above)); SetBlock(x, y + 1, z, 0); }   // (a rock lying on it, or a flower growing in it)
 		else if (Cubeland.Blocks.SnowIn(above) > 0 && !Cubeland.Blocks.IsPieces(above)) { Snowballs(x, y + 1, z, 1); SetBlock(x, y + 1, z, Cubeland.Blocks.Plain(above)); }   // (the snow round a wall torch, stairs or the Cutter, with nothing under it now)

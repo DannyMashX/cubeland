@@ -631,7 +631,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- the ?v= number changes with every update (publish-update.ps1 sets it), so browsers fetch the new textures instead of an old saved copy -->
 <!-- (textures.js also holds the shared data files, data/*.json, as window.GAME_DATA: see build-textures.ps1) -->
-<script src="textures.js?v=beta-0.1.7.0"></script>
+<script src="textures.js?v=beta-0.1.7.1"></script>
 <!-- Earthlike worlds: the plan and the land drawing (the desktop version's C#, translated), run in a Worker (see Earthlike worlds) -->
 <script type="text/plain" id="earth-src">
 // (made by cs2js.py from the desktop plan code: do not edit by hand; fixes go in the translator or the overrides)
@@ -4387,6 +4387,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 		riverCache.clear();
 		let rivers = RiversFor(cx, cz);
 		let spots = new Array( 256).fill(null);
+		QSpots.length = 0; QUnder.length = 0;
 		for (let z = 0; z < 16; z++)
 			for (let x = 0; x < 16; x++)
 			{
@@ -4855,11 +4856,18 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 	function Wild( col,  cx,  cz,   spots)
 	{
 		let L = WildHook(); if (L == null) return;
+		let quest = Land >= 10;   // (lands with Q)
 		for (let z = 0; z < 16; z++)
 			for (let x = 0; x < 16; x++)
 			{
 				let s = spots[z * 16 + x], bx = cx * 16 + x, bz = cz * 16 + z, top = TopBlock(s, bx, bz);
-				if (!WildCol(L, col, x, z, bx, bz, s, top) && L.plants) Cover(col, x, z, bx, bz, s, top);
+				let took = WildCol(L, col, x, z, bx, bz, s, top);
+				if (!took && L.plants) took = Cover(col, x, z, bx, bz, s, top);
+				if (!took && (quest || QList))
+				{   // (Beta 0.1.8.0: land 10 puts Q's block in; land 9 only lists it, for spreading in)
+					let qid = Quest(col, x, z, bx, bz, s, top);
+					if (qid != 0) { if (quest) col[CAt(x, s.yg + 1, z)] = qid; QSpots.push(bx, s.yg + 1, bz, qid); QUnder.push(col[CAt(x, s.yg, z)]); }
+				}
 			}
 	}
 
@@ -4909,25 +4917,26 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 	// a wet column whose water's top is frozen (the sea where it's sea ice; a river or lake where summer stays below freezing)
 	function  Iced(  s) { let ic = s.ys >= 0 ? s.channel : s.c.i; return ( Sea[s.c.i] && s.ys < 0 ? s.sub == SeaIce : Temp[ic] + Swing[ic] < FreezeSummer); }
 
+	// (Beta 0.1.8.0: true if it wrote anything, Hanging Vines included; then Q leaves the column alone)
 	function Cover( col,  x,  z,  bx,  bz,   s,  top)
 	{
-		if (s.row.Snow > 0) return;
-		let list = __coverOf(s.sub, Biome[SurfCell(bx, bz, SurfJ)]); if (list == null) return;
+		if (s.row.Snow > 0) return false;
+		let list = __coverOf(s.sub, Biome[SurfCell(bx, bz, SurfJ)]); if (list == null) return false;
 		let u = Hash(bx, bz, 7850), sum = 0, pick = 0;
 		for (const [id, share] of list) { sum += share; if (u < sum) { pick = id; break; } }
-		if (pick == 0 || TreeKind(bx, bz) != null) return;
+		if (pick == 0 || TreeKind(bx, bz) != null) return false;
 		let yg = s.yg, H = ColH();
 		if (pick == 3957 || pick == 3959)
 		{   // (Sea Weed, a Reef Fan: in the sea, on its bed)
-			if (!s.wet || !Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < (pick == 3957 ? 3 : 2)) return;
-			if (col[CAt(x, yg + 1, z)] != 50 || pick == 3957 && col[CAt(x, yg + 2, z)] != 50) return;
+			if (!s.wet || !Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < (pick == 3957 ? 3 : 2)) return false;
+			if (col[CAt(x, yg + 1, z)] != 50 || pick == 3957 && col[CAt(x, yg + 2, z)] != 50) return false;
 			col[CAt(x, yg + 1, z)] = pick; if (pick == 3957) col[CAt(x, yg + 2, z)] = 3958;
-			return;
+			return true;
 		}
 		if (pick == 3955)
 		{   // (Pond Leaves: on still water that isn't the sea or a river)
-			if (!s.wet || Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < 1 || s.top - yg > 3 || s.top + 1 >= H || col[CAt(x, s.top + 1, z)] != 0) return;
-			col[CAt(x, s.top + 1, z)] = 3955; return;
+			if (!s.wet || Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < 1 || s.top - yg > 3 || s.top + 1 >= H || col[CAt(x, s.top + 1, z)] != 0) return false;
+			col[CAt(x, s.top + 1, z)] = 3955; return true;
 		}
 		if (pick == 3952)
 		{   // (Hanging Vines)
@@ -4936,13 +4945,90 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 				if (!IsLeavesHook(col[CAt(x, y, z)]) || col[CAt(x, y - 1, z)] != 0) continue;
 				let len = 1 + Math.floor(Hash(bx, bz, 7851) * 3);
 				for (let k = 1; k <= len && col[CAt(x, y - k, z)] == 0; k++) col[CAt(x, y - k, z)] = 3952;
-				return;
+				return true;
 			}
-			return;
+			return false;
 		}
 		let up = TwoTallTop(pick);
-		if (s.wet || s.channel >= 0 || yg + 2 >= H || !CoverGround(pick, top) || col[CAt(x, yg + 1, z)] != 0 || up != 0 && col[CAt(x, yg + 2, z)] != 0) return;
+		if (s.wet || s.channel >= 0 || yg + 2 >= H || !CoverGround(pick, top) || col[CAt(x, yg + 1, z)] != 0 || up != 0 && col[CAt(x, yg + 2, z)] != 0) return false;
 		col[CAt(x, yg + 1, z)] = pick; if (up != 0) col[CAt(x, yg + 2, z)] = up;
+		return true;
+	}
+
+	// ---- (Beta 0.1.8.0) Q, land 10's last pass: mussel beds, ground lichen, berry bushes and milkweed ----
+	// Q runs on a column only where W and P wrote nothing into it, no tree stands (TreeKind) and its row has no snow; the first
+	// of Q1-Q4 that takes the column wins, one block at the ground's top + 1. Land 9 worlds list the same spots (QList) to
+	// spread in. Every hash is the plan's (salts 7230-7237). The same as the desktop version's (EarthCol.Quest).
+	let Land = 9, QList = false;   // (the world's land; a land 9 world spreading in: list Q's spots without putting them in)
+	const QSpots = [];   // (Q's spots in the last Draw, drawing order: x, y, z, id, ...)
+	const QUnder = [];   // (with each, the block the column holds under it, as grown: spread-in's test of the ground)
+	function SetLand( v) { Land = v; }
+	function SetQList( v) { QList = !!v; }
+	const MusselBedQ = 5090, LichenQ = 3970, BushQ = 5061, MilkweedQ = 3733;
+	// Q1's sea floor: a natural stone (Andesite, Sandstone, 4400-4410, 4760-4769), a gravel (Gravel, 5030-5051) or Sand
+	function  SeaBedRock( t) { return ( t == 3 || t == 97 || t >= 4400 && t <= 4410 || t >= 4760 && t <= 4769 || t == 11 || t >= 5030 && t <= 5051 || t == 6); }
+	// Q2's ground, and what lichen is placed on: a whole solid block that isn't see-through (no shape, not Transparent, not
+	// liquid, not walk-through, not an item, not leaves, not snow: layers or the Snow Block); the game's list (WildHook().lichen)
+	function  LichenGround( t) { let L = WildHook(); if (L == null || L.lichen == null) return false; if (L.lichenSet == null) L.lichenSet = new Set(L.lichen); return L.lichenSet.has(t); }
+	// Q2: the ground lichen's chance by sub-biome, else by biome
+	function  LichenChance( sub,  biome) { return (
+		sub == LichenField ? 0.3 : sub == LichenWoods ? 0.2 : sub == FrostCracks || sub == ForestTundra ? 0.1 : sub == GlacialGravel ? 0.12
+		: biome == Tundra ? 0.06 : biome == Taiga ? 0.04 : 0); }
+	// Q3: the bush habitats [patch chance, kinds] (kinds: 0 blueberry, 1 lingonberry, 2 raspberry, 3 blackberry, 4 saskatoon,
+	// 5 prickly pear, 6 guava): the sub-biome's row, else the biome's
+	let __bushSubs = null, __bushBiomes = null;
+	function BushRow( sub,  biome)
+	{
+		if (__bushSubs == null)
+		{
+			__bushSubs = new Map([[LarchStand, [0.12, [0]]], [BogEdge, [0.12, [0]]], [ForestTundra, [0.12, [0, 1]]], [LichenWoods, [0.10, [0, 1]]],
+				[BirchGrove, [0.10, [0]]], [LichenField, [0.06, [1]]], [Clearing, [0.15, [2]]], [OldBurn, [0.15, [2]]], [FireScar, [0.12, [2]]],
+				[Parkland, [0.10, [2, 4]]], [WetMeadow, [0.08, [3]]], [RockyScrub, [0.08, [3]]], [Floodplain, [0.08, [3]]], [FloodForest, [0.08, [6]]],
+				[Tallgrass, [0.06, [4]]], [Shortgrass, [0.06, [4]]], [Steppe, [0.05, [4]]], [ThornScrub, [0.10, [5]]], [Mesas, [0.06, [5]]],
+				[Pavement, [0.06, [5]]], [WoodedSavanna, [0.06, [6]]]]);
+			__bushBiomes = new Map([[Taiga, [0.10, [0, 1]]], [Tundra, [0.04, [1]]], [Woods, [0.04, [2, 3]]], [Meadow, [0.06, [3]]], [Desert, [0.03, [5]]],
+				[DryScrub, [0.06, [5]]], [Badlands, [0.04, [5]]], [DryForest, [0.06, [6]]], [Rainforest, [0.03, [6]]]]);
+		}
+		let r = __bushSubs.get(sub); if (r === undefined) r = __bushBiomes.get(biome);
+		return r === undefined ? null : r;
+	}
+	function  BushKindAt( r,  bx,  bz) { let k = r[1]; return k[Math.min(k.length - 1, Math.floor(Hash(bx >> 3, bz >> 3, 7236) * k.length))]; }
+	// (d3) the ground a bush takes, in the land and when planted: any ground a land plant takes (like Grass or Dirt, the
+	// grassy and bare soils, Tundra Moss, Bog Moss, Peat, Rich Soil, Charred Ground, Swamp Grass); prickly pear also Sand
+	function  BushSoil( kind,  t) { return ( GrassTop(t) || t == 2 || t >= 4800 && t <= 4809 || t == 3920 || t == 3934 || t == 205 || t == 3931 || t == 3935 || t == 58 || kind == 5 && t == 6); }
+	// Q: the first of Q1-Q4 that takes the column: its block (at the ground's top + 1), or 0 for none
+	function Quest( col,  x,  z,  bx,  bz,   s,  top)
+	{
+		let yg = s.yg, H = ColH(), qid = 0;
+		if (s.row.Snow > 0 || yg < 1 || yg + 1 >= H) return 0;
+		let above = col[CAt(x, yg + 1, z)], sub = s.sub, biome = Biome[SurfCell(bx, bz, SurfJ)];
+		if (s.wet)
+		{   // Q1 MUSSEL BED: the sea (the column's own cell), outside a channel, not iced, 1-8 deep, Water above the ground; in the
+			// weed beds, on the shingle beach, the wave-cut platform, sea cliffs or a fjord; a natural stone, gravel or Sand top; the
+			// cell's mean temperature under 15; then the chance, and the stage (sparse, thick, crowded)
+			if (!Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < 1 || s.top - yg > 8 || above != 50) return 0;
+			if (!(sub == WeedBeds || sub == Shingle || sub == Platform || sub == SeaCliffs || sub == FjordS) || !SeaBedRock(top)
+				|| Temp[s.c.i] >= 15 || Hash(bx, bz, 7230) >= 0.3) return 0;
+			let u = Hash(bx, bz, 7231);
+			qid = MusselBedQ + (u < 0.45 ? 0 : u < 0.8 ? 1 : 2);
+		}
+		else
+		{
+			if (s.wet || s.channel >= 0 || above != 0) return 0;
+			let lc = LichenChance(sub, biome), r = null;
+			if (lc > 0 && LichenGround(top) && Hash(bx, bz, 7232) < lc)
+			{   // Q2 LICHEN on the ground (face 0): patchy, thin, thick, overgrown
+				let u = Hash(bx, bz, 7233);
+				qid = LichenQ + (u < 0.35 ? 0 : u < 0.65 ? 1 : u < 0.85 ? 2 : 3);
+			}
+			else if ((r = BushRow(sub, biome)) != null && Hash(bx >> 3, bz >> 3, 7234) < r[0] && Hash(bx, bz, 7235) < 0.15 && BushSoil(BushKindAt(r, bx, bz), top))
+				qid = BushQ + BushKindAt(r, bx, bz) * 4 + 1;   // Q3 BUSHES: an 8 x 8 patch of one kind; the leafy block (the season's stage is shown over it)
+			else if (GrassTop(top) && (sub == Tallgrass || sub == Shortgrass || sub == Wildflowers || biome == Plains || biome == Meadow || biome == Savanna)
+				&& Hash(bx, bz, 7237) < 0.012)
+				qid = MilkweedQ;   // Q4 MILKWEED
+			else return 0;
+		}
+		return TreeKind(bx, bz) == null ? qid : 0;
 	}
 
 	// the cover rows (desktop draft 1's P4 table): [plant, share] in roll order; "flowers" (-1) is the 5 Flowers 194-198 at a fifth each
@@ -6075,7 +6161,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 		Keep(); Lap("keep");
   }
 
-  return { get Seed() { return Seed; }, get Size() { return Size; }, get Cell() { return Cell; }, get N() { return N; }, get Room() { return Room; }, get Amp() { return Amp; }, get Tall() { return Tall; }, RoomFor, get High() { return High; }, get ExtraNoise() { return ExtraNoise; }, get WideMax() { return WideMax; }, get Wide() { return Wide; }, get Plates() { return Plates; }, get PX() { return PX; }, get PZ() { return PZ; }, get VX() { return VX; }, get VZ() { return VZ; }, get Cont() { return Cont; }, get Plate() { return Plate; }, get Other() { return Other; }, get Bd() { return Bd; }, get Ds() { return Ds; }, get Shape() { return Shape; }, get ShapeSize() { return ShapeSize; }, get Lift() { return Lift; }, get Cut() { return Cut; }, get ContNote() { return ContNote; }, get Edge() { return Edge; }, get Elev() { return Elev; }, get Temp() { return Temp; }, get Rain() { return Rain; }, get Swing() { return Swing; }, get Season() { return Season; }, get Humid() { return Humid; }, get Inland() { return Inland; }, get Level() { return Level; }, get Flow() { return Flow; }, get Down() { return Down; }, get Order() { return Order; }, get Sea() { return Sea; }, get Lake() { return Lake; }, get SeaDist() { return SeaDist; }, get RiverDist() { return RiverDist; }, get LakeDist() { return LakeDist; }, get BigDist() { return BigDist; }, get Biome() { return Biome; }, get IslSkip() { return IslSkip; }, get Islands() { return Islands; }, get Volcanoes() { return Volcanoes; }, get Woods() { return Woods; }, get Plains() { return Plains; }, get Desert() { return Desert; }, get Snowy() { return Snowy; }, get Swamp() { return Swamp; }, get Taiga() { return Taiga; }, get Meadow() { return Meadow; }, get Badlands() { return Badlands; }, get Tundra() { return Tundra; }, get Glacier() { return Glacier; }, get Rainforest() { return Rainforest; }, get Savanna() { return Savanna; }, get Alpine() { return Alpine; }, get Crags() { return Crags; }, get Peaks() { return Peaks; }, get Ocean() { return Ocean; }, get LakeB() { return LakeB; }, get ColdWaste() { return ColdWaste; }, get HotWaste() { return HotWaste; }, get DryScrub() { return DryScrub; }, get DryForest() { return DryForest; }, get BiomeNames() { return BiomeNames; }, get SQ2() { return SQ2; }, get StepTimes() { return StepTimes; }, Imul, Hash, ValueNoise, Fbm, Smoothstep, Bump, get Rate() { return Rate; }, get PlateR() { return PlateR; }, get Crust() { return Crust; }, get EdgeCrust() { return EdgeCrust; }, get OtherCrust() { return OtherCrust; }, get LeadFace() { return LeadFace; }, get EdgeLead() { return EdgeLead; }, get LeadEdge() { return LeadEdge; }, get LeadMax() { return LeadMax; }, get LeadMin() { return LeadMin; }, get LeadWob() { return LeadWob; }, get LeadTarget() { return LeadTarget; }, get LeadSMin() { return LeadSMin; }, get LeadSMax() { return LeadSMax; }, get LeadSz() { return LeadSz; }, get LeadH() { return LeadH; }, get LeadHMin() { return LeadHMin; }, get LeadMade() { return LeadMade; }, get LeadFirst() { return LeadFirst; }, get LeadCoastMin() { return LeadCoastMin; }, get LeadThin() { return LeadThin; }, get LeadLocal() { return LeadLocal; }, get EdgeNX() { return EdgeNX; }, get EdgeNZ() { return EdgeNZ; }, IsLead, get LeadNote() { return LeadNote; }, get ContId() { return ContId; }, get Majors() { return Majors; }, get Minors() { return Minors; }, get Micros() { return Micros; }, get MicrosMade() { return MicrosMade; }, get Continents() { return Continents; }, get BigIslands() { return BigIslands; }, get MeetChance() { return MeetChance; }, get MeetPull() { return MeetPull; }, get ShareFall() { return ShareFall; }, get GapShare() { return GapShare; }, get IslandGap() { return IslandGap; }, get EdgeLo() { return EdgeLo; }, get EdgeHi() { return EdgeHi; }, get EdgeFade() { return EdgeFade; }, get ShapesAcross() { return ShapesAcross; }, get Belt() { return Belt; }, get LeadCost() { return LeadCost; }, get GroupSpeed() { return GroupSpeed; }, get JoinHigh() { return JoinHigh; }, get JoinWide() { return JoinWide; }, get SutureHigh() { return SutureHigh; }, get SutureWide() { return SutureWide; }, get KeepCells() { return KeepCells; }, MakePlates, EdgeSweep, MakeHeight, get LeadAct() { return LeadAct; }, Leading, EdgeKind, get WX() { return WX; }, get WZ() { return WZ; }, get MX() { return MX; }, get MZ() { return MZ; }, get Cur() { return Cur; }, get CX() { return CX; }, get CZ() { return CZ; }, get Lat() { return Lat; }, get WindSweeps() { return WindSweeps; }, MakeClimate, get OldLake() { return OldLake; }, LakeBig, get LakeMinArea() { return LakeMinArea; }, get LakeDeep() { return LakeDeep; }, get BasinDeep() { return BasinDeep; }, get PanDeep() { return PanDeep; }, get Lapse() { return Lapse; }, Hump, Hemisphere, WindAt, BeltWind, ClimateAt, PlateBlur, get BandAt() { return BandAt; }, get BandVal() { return BandVal; }, get WxAt() { return WxAt; }, get WxVal() { return WxVal; }, get WzAt() { return WzAt; }, get WzVal() { return WzVal; }, Knots, Blur, get DX() { return DX; }, get DZ() { return DZ; }, get IceLakeShare() { return IceLakeShare; }, get IceGentle() { return IceGentle; }, get IceWin() { return IceWin; }, get LakeCap() { return LakeCap; }, get LakeGaveWay() { return LakeGaveWay; }, get IceBowl() { return IceBowl; }, DigIceLakes, MakeWater, get RiverRho8() { return RiverRho8; }, get RiverPX() { return RiverPX; }, get RiverPZ() { return RiverPZ; }, get RiverSX() { return RiverSX; }, get RiverSZ() { return RiverSZ; }, get RiverEX() { return RiverEX; }, get RiverEZ() { return RiverEZ; }, get RiverUp() { return RiverUp; }, get RiverSmooth() { return RiverSmooth; }, MakeRiverLines, RiverCurve, MakeDistances, Chamfer, Slope, Fingerprint, Catchment, get RiverStart() { return RiverStart; }, RiverMin, River, RiverWidth, RiverDepth, Pace, get Braid() { return Braid; }, MakeBraids, get ColdDry() { return ColdDry; }, get HotDry() { return HotDry; }, BiomeFor, MakeBiomes, get FirstSub() { return FirstSub; }, get Crevasses() { return Crevasses; }, get Meltwater() { return Meltwater; }, get Nunataks() { return Nunataks; }, get GlacialGravel() { return GlacialGravel; }, get FrostStone() { return FrostStone; }, get WindGravel() { return WindGravel; }, get FrozenSalt() { return FrozenSalt; }, get LichenField() { return LichenField; }, get FrostCracks() { return FrostCracks; }, get ThawBogs() { return ThawBogs; }, get ForestTundra() { return ForestTundra; }, get LichenWoods() { return LichenWoods; }, get LarchStand() { return LarchStand; }, get Muskeg() { return Muskeg; }, get OldBurn() { return OldBurn; }, get OldGrowth() { return OldGrowth; }, get BirchGrove() { return BirchGrove; }, get Clearing() { return Clearing; }, get FernRavine() { return FernRavine; }, get Parkland() { return Parkland; }, get Tallgrass() { return Tallgrass; }, get Shortgrass() { return Shortgrass; }, get Steppe() { return Steppe; }, get Wildflowers() { return Wildflowers; }, get WetMeadow() { return WetMeadow; }, get ReedMarsh() { return ReedMarsh; }, get SwampForest() { return SwampForest; }, get Fen() { return Fen; }, get RockyScrub() { return RockyScrub; }, get FireScar() { return FireScar; }, get FernUnder() { return FernUnder; }, get FloodForest() { return FloodForest; }, get CloudForest() { return CloudForest; }, get WoodedSavanna() { return WoodedSavanna; }, get Waterhole() { return Waterhole; }, get Mounds() { return Mounds; }, get ThornScrub() { return ThornScrub; }, get DuneSea() { return DuneSea; }, get Pavement() { return Pavement; }, get Oasis() { return Oasis; }, get DryRiverbed() { return DryRiverbed; }, get SaltFlats() { return SaltFlats; }, get CrackedBed() { return CrackedBed; }, get SandSea() { return SandSea; }, get Treeline() { return Treeline; }, get Scree() { return Scree; }, get Cliffs() { return Cliffs; }, get Snowfield() { return Snowfield; }, get PeakGlacier() { return PeakGlacier; }, get Floodplain() { return Floodplain; }, get Canyon() { return Canyon; }, get Delta() { return Delta; }, get ReedBed() { return ReedBed; }, get BogEdge() { return BogEdge; }, get SandBeach() { return SandBeach; }, get Shingle() { return Shingle; }, get SeaCliffs() { return SeaCliffs; }, get Dunes() { return Dunes; }, get SaltMarsh() { return SaltMarsh; }, get StiltSwamp() { return StiltSwamp; }, get Reef() { return Reef; }, get WeedBeds() { return WeedBeds; }, get SeaIce() { return SeaIce; }, get DeepSea() { return DeepSea; }, get Trench() { return Trench; }, get FjordS() { return FjordS; }, get TroughS() { return TroughS; }, get CirqueS() { return CirqueS; }, get MoraineS() { return MoraineS; }, get Erratics() { return Erratics; }, get Fan() { return Fan; }, get Mesas() { return Mesas; }, get Tors() { return Tors; }, get Gullies() { return Gullies; }, get KarstS() { return KarstS; }, get TowerKarst() { return TowerKarst; }, get LoessHills() { return LoessHills; }, get Yardangs() { return Yardangs; }, get Platform() { return Platform; }, get FogCoast() { return FogCoast; }, get SubNames() { return SubNames; }, get IceOld() { return IceOld; }, get IceCut() { return IceCut; }, get IceBroad() { return IceBroad; }, get IceRagged() { return IceRagged; }, get IceBroadW() { return IceBroadW; }, get IceRaggedW() { return IceRaggedW; }, get IceSeal() { return IceSeal; }, get IceSealW() { return IceSealW; }, get IceTurn() { return IceTurn; }, IceWob, SubAt, get BiomeColors() { return BiomeColors; }, get SubColors() { return SubColors; }, get SubParent() { return SubParent; }, get HistSteps() { return HistSteps; }, get HG() { return HG; }, get YoungSeaChance() { return YoungSeaChance; }, get RiftReach() { return RiftReach; }, get DriftGap() { return DriftGap; }, get DriftEdge() { return DriftEdge; }, get DriftTurn() { return DriftTurn; }, get GroupMax() { return GroupMax; }, get SuperEdge() { return SuperEdge; }, get DriftReach() { return DriftReach; }, get LloydRounds() { return LloydRounds; }, get SpreadPasses() { return SpreadPasses; }, get SpreadR() { return SpreadR; }, get ContGapNote() { return ContGapNote; }, get SuperLeg() { return SuperLeg; }, get SuperSpan() { return SuperSpan; }, get SuperBay() { return SuperBay; }, get LobeDeep() { return LobeDeep; }, get SuperShapeNote() { return SuperShapeNote; }, get ForcedJoin() { return ForcedJoin; }, get JoinRoom() { return JoinRoom; }, get SuperWide() { return SuperWide; }, get LandShare() { return LandShare; }, get Terrane() { return Terrane; }, get Terranes() { return Terranes; }, get TerraneCont() { return TerraneCont; }, get SutureDist() { return SutureDist; }, get RiftBorn() { return RiftBorn; }, get YoungSea() { return YoungSea; }, get Groups() { return Groups; }, get GroupOf() { return GroupOf; }, get GDirX() { return GDirX; }, get GDirZ() { return GDirZ; }, get GSpin() { return GSpin; }, get GCenX() { return GCenX; }, get GCenZ() { return GCenZ; }, get HSpinC() { return HSpinC; }, get HSpinS() { return HSpinS; }, get SpinMin() { return SpinMin; }, get SpinMax() { return SpinMax; }, get AwayRest() { return AwayRest; }, get DirFromDrift() { return DirFromDrift; }, get SpinTry() { return SpinTry; }, get HOffX() { return HOffX; }, get HOffZ() { return HOffZ; }, get PieceStartX() { return PieceStartX; }, get PieceStartZ() { return PieceStartZ; }, get histCont0() { return histCont0; }, get histTer0() { return histTer0; }, get YsA() { return YsA; }, get YsB() { return YsB; }, get partner() { return partner; }, get PiecePlate() { return PiecePlate; }, get DriftRounds() { return DriftRounds; }, get Trails() { return Trails; }, get RangeYoung() { return RangeYoung; }, get RangeMid() { return RangeMid; }, get RangeOld() { return RangeOld; }, get HistNote() { return HistNote; }, get DriftNote() { return DriftNote; }, ChamferH, MakeForward, StartCellOf, MakeYoungSea, MakeHistory, get YoungSeaNote() { return YoungSeaNote; }, TrailAt, get PlateGroup() { return PlateGroup; }, ThinNote, get GUp() { return GUp; }, get GCoast() { return GCoast; }, get GArc0() { return GArc0; }, get GRift0() { return GRift0; }, get GMid0() { return GMid0; }, get GShelf() { return GShelf; }, get GSz() { return GSz; }, get GOceanDist() { return GOceanDist; }, get GJoinDist() { return GJoinDist; }, get GContDist() { return GContDist; }, get HotX() { return HotX; }, get HotZ() { return HotZ; }, get Oro() { return Oro; }, get ArcC() { return ArcC; }, get Isl() { return Isl; }, get RiftZ() { return RiftZ; }, get MidZ() { return MidZ; }, get Hot() { return Hot; }, get Craton() { return Craton; }, get Basin() { return Basin; }, get Margin() { return Margin; }, get SedT() { return SedT; }, get Datum() { return Datum; }, get Frame() { return Frame; }, get MetaTop() { return MetaTop; }, get BdB() { return BdB; }, get ContF() { return ContF; }, get Rock() { return Rock; }, MakeGeo, BoxBlur, At, Hash3, Noise3, Wave, Frac, GroundAt, ColAt, RockAt, SoilAt, Deep, GoldVein, BasaltOres, GabbroOres, get RockColors() { return RockColors; }, get NoErode() { return NoErode; }, get Elev0() { return Elev0; }, get Temp0() { return Temp0; }, get Rain0() { return Rain0; }, get Wear() { return Wear; }, get IceWas() { return IceWas; }, get Trough() { return Trough; }, get Moraine() { return Moraine; }, get Alluvium() { return Alluvium; }, get Loess() { return Loess; }, get Karst() { return Karst; }, get Dune() { return Dune; }, get ScreeT() { return ScreeT; }, get SurfK() { return SurfK; }, get LoessShare() { return LoessShare; }, get Coast() { return Coast; }, get Fjord() { return Fjord; }, get Head() { return Head; }, get ErodeRounds() { return ErodeRounds; }, get KRiver() { return KRiver; }, get KIce() { return KIce; }, Erodibility, Dissolves, get rn() { return rn; }, Route, Erode, get KeepAll() { return KeepAll; }, get PlanHash() { return PlanHash; }, get KeepHash() { return KeepHash; }, KeepDoubles, KeepInts, KeepBytes, KeepBools, get KeepNames() { return KeepNames; }, get KeepNaN() { return KeepNaN; }, Keep, KeepFingerprint, get GravelRock() { return GravelRock; }, get GravelMaxSum() { return GravelMaxSum; }, get GravelRocks() { return GravelRocks; }, MakeGravelRock, Drop, ColH, CAt, Draw, get riverCache() { return riverCache; }, RiversFor, Probe, SurfaceHere, DrawBlockColumn, BedBlock, TopBlock, Snow, StillTop, PlanTreeHook, IsLeavesHook, get TreeReach() { return TreeReach; }, get TreeMax() { return TreeMax; }, Trees, TreeGround, TreeKind, StiltWater, get Stairs() { return Stairs; }, SetStairs, SetTestOff, FindStairs, StairFits, StairElsewhere, get LastTested() { return LastTested; }, DrySpots, Wild, WildSpot, Cover, Iced, get FreezeSummer() { return FreezeSummer; }, BlockOf, Surface, PatchHere, SurfBlock, Resolve, get Wobble() { return Wobble; }, get SurfJ() { return SurfJ; }, SurfCell, RockAt2, get Keep0() { return Keep0; }, get Grassy0() { return Grassy0; }, get LandGravel0() { return LandGravel0; }, get HostGravel0() { return HostGravel0; }, Soft, GrassyOf, get Bank() { return Bank; }, get BankSlope() { return BankSlope; }, get Pieces() { return Pieces; }, RiversNear, get Meander() { return Meander; }, RiverAt, HostAt, IsOre, RockId, GravelOf, OreId, get __export() { return __export; } };
+  return { get Seed() { return Seed; }, get Size() { return Size; }, get Cell() { return Cell; }, get N() { return N; }, get Room() { return Room; }, get Amp() { return Amp; }, get Tall() { return Tall; }, RoomFor, get High() { return High; }, get ExtraNoise() { return ExtraNoise; }, get WideMax() { return WideMax; }, get Wide() { return Wide; }, get Plates() { return Plates; }, get PX() { return PX; }, get PZ() { return PZ; }, get VX() { return VX; }, get VZ() { return VZ; }, get Cont() { return Cont; }, get Plate() { return Plate; }, get Other() { return Other; }, get Bd() { return Bd; }, get Ds() { return Ds; }, get Shape() { return Shape; }, get ShapeSize() { return ShapeSize; }, get Lift() { return Lift; }, get Cut() { return Cut; }, get ContNote() { return ContNote; }, get Edge() { return Edge; }, get Elev() { return Elev; }, get Temp() { return Temp; }, get Rain() { return Rain; }, get Swing() { return Swing; }, get Season() { return Season; }, get Humid() { return Humid; }, get Inland() { return Inland; }, get Level() { return Level; }, get Flow() { return Flow; }, get Down() { return Down; }, get Order() { return Order; }, get Sea() { return Sea; }, get Lake() { return Lake; }, get SeaDist() { return SeaDist; }, get RiverDist() { return RiverDist; }, get LakeDist() { return LakeDist; }, get BigDist() { return BigDist; }, get Biome() { return Biome; }, get IslSkip() { return IslSkip; }, get Islands() { return Islands; }, get Volcanoes() { return Volcanoes; }, get Woods() { return Woods; }, get Plains() { return Plains; }, get Desert() { return Desert; }, get Snowy() { return Snowy; }, get Swamp() { return Swamp; }, get Taiga() { return Taiga; }, get Meadow() { return Meadow; }, get Badlands() { return Badlands; }, get Tundra() { return Tundra; }, get Glacier() { return Glacier; }, get Rainforest() { return Rainforest; }, get Savanna() { return Savanna; }, get Alpine() { return Alpine; }, get Crags() { return Crags; }, get Peaks() { return Peaks; }, get Ocean() { return Ocean; }, get LakeB() { return LakeB; }, get ColdWaste() { return ColdWaste; }, get HotWaste() { return HotWaste; }, get DryScrub() { return DryScrub; }, get DryForest() { return DryForest; }, get BiomeNames() { return BiomeNames; }, get SQ2() { return SQ2; }, get StepTimes() { return StepTimes; }, Imul, Hash, ValueNoise, Fbm, Smoothstep, Bump, get Rate() { return Rate; }, get PlateR() { return PlateR; }, get Crust() { return Crust; }, get EdgeCrust() { return EdgeCrust; }, get OtherCrust() { return OtherCrust; }, get LeadFace() { return LeadFace; }, get EdgeLead() { return EdgeLead; }, get LeadEdge() { return LeadEdge; }, get LeadMax() { return LeadMax; }, get LeadMin() { return LeadMin; }, get LeadWob() { return LeadWob; }, get LeadTarget() { return LeadTarget; }, get LeadSMin() { return LeadSMin; }, get LeadSMax() { return LeadSMax; }, get LeadSz() { return LeadSz; }, get LeadH() { return LeadH; }, get LeadHMin() { return LeadHMin; }, get LeadMade() { return LeadMade; }, get LeadFirst() { return LeadFirst; }, get LeadCoastMin() { return LeadCoastMin; }, get LeadThin() { return LeadThin; }, get LeadLocal() { return LeadLocal; }, get EdgeNX() { return EdgeNX; }, get EdgeNZ() { return EdgeNZ; }, IsLead, get LeadNote() { return LeadNote; }, get ContId() { return ContId; }, get Majors() { return Majors; }, get Minors() { return Minors; }, get Micros() { return Micros; }, get MicrosMade() { return MicrosMade; }, get Continents() { return Continents; }, get BigIslands() { return BigIslands; }, get MeetChance() { return MeetChance; }, get MeetPull() { return MeetPull; }, get ShareFall() { return ShareFall; }, get GapShare() { return GapShare; }, get IslandGap() { return IslandGap; }, get EdgeLo() { return EdgeLo; }, get EdgeHi() { return EdgeHi; }, get EdgeFade() { return EdgeFade; }, get ShapesAcross() { return ShapesAcross; }, get Belt() { return Belt; }, get LeadCost() { return LeadCost; }, get GroupSpeed() { return GroupSpeed; }, get JoinHigh() { return JoinHigh; }, get JoinWide() { return JoinWide; }, get SutureHigh() { return SutureHigh; }, get SutureWide() { return SutureWide; }, get KeepCells() { return KeepCells; }, MakePlates, EdgeSweep, MakeHeight, get LeadAct() { return LeadAct; }, Leading, EdgeKind, get WX() { return WX; }, get WZ() { return WZ; }, get MX() { return MX; }, get MZ() { return MZ; }, get Cur() { return Cur; }, get CX() { return CX; }, get CZ() { return CZ; }, get Lat() { return Lat; }, get WindSweeps() { return WindSweeps; }, MakeClimate, get OldLake() { return OldLake; }, LakeBig, get LakeMinArea() { return LakeMinArea; }, get LakeDeep() { return LakeDeep; }, get BasinDeep() { return BasinDeep; }, get PanDeep() { return PanDeep; }, get Lapse() { return Lapse; }, Hump, Hemisphere, WindAt, BeltWind, ClimateAt, PlateBlur, get BandAt() { return BandAt; }, get BandVal() { return BandVal; }, get WxAt() { return WxAt; }, get WxVal() { return WxVal; }, get WzAt() { return WzAt; }, get WzVal() { return WzVal; }, Knots, Blur, get DX() { return DX; }, get DZ() { return DZ; }, get IceLakeShare() { return IceLakeShare; }, get IceGentle() { return IceGentle; }, get IceWin() { return IceWin; }, get LakeCap() { return LakeCap; }, get LakeGaveWay() { return LakeGaveWay; }, get IceBowl() { return IceBowl; }, DigIceLakes, MakeWater, get RiverRho8() { return RiverRho8; }, get RiverPX() { return RiverPX; }, get RiverPZ() { return RiverPZ; }, get RiverSX() { return RiverSX; }, get RiverSZ() { return RiverSZ; }, get RiverEX() { return RiverEX; }, get RiverEZ() { return RiverEZ; }, get RiverUp() { return RiverUp; }, get RiverSmooth() { return RiverSmooth; }, MakeRiverLines, RiverCurve, MakeDistances, Chamfer, Slope, Fingerprint, Catchment, get RiverStart() { return RiverStart; }, RiverMin, River, RiverWidth, RiverDepth, Pace, get Braid() { return Braid; }, MakeBraids, get ColdDry() { return ColdDry; }, get HotDry() { return HotDry; }, BiomeFor, MakeBiomes, get FirstSub() { return FirstSub; }, get Crevasses() { return Crevasses; }, get Meltwater() { return Meltwater; }, get Nunataks() { return Nunataks; }, get GlacialGravel() { return GlacialGravel; }, get FrostStone() { return FrostStone; }, get WindGravel() { return WindGravel; }, get FrozenSalt() { return FrozenSalt; }, get LichenField() { return LichenField; }, get FrostCracks() { return FrostCracks; }, get ThawBogs() { return ThawBogs; }, get ForestTundra() { return ForestTundra; }, get LichenWoods() { return LichenWoods; }, get LarchStand() { return LarchStand; }, get Muskeg() { return Muskeg; }, get OldBurn() { return OldBurn; }, get OldGrowth() { return OldGrowth; }, get BirchGrove() { return BirchGrove; }, get Clearing() { return Clearing; }, get FernRavine() { return FernRavine; }, get Parkland() { return Parkland; }, get Tallgrass() { return Tallgrass; }, get Shortgrass() { return Shortgrass; }, get Steppe() { return Steppe; }, get Wildflowers() { return Wildflowers; }, get WetMeadow() { return WetMeadow; }, get ReedMarsh() { return ReedMarsh; }, get SwampForest() { return SwampForest; }, get Fen() { return Fen; }, get RockyScrub() { return RockyScrub; }, get FireScar() { return FireScar; }, get FernUnder() { return FernUnder; }, get FloodForest() { return FloodForest; }, get CloudForest() { return CloudForest; }, get WoodedSavanna() { return WoodedSavanna; }, get Waterhole() { return Waterhole; }, get Mounds() { return Mounds; }, get ThornScrub() { return ThornScrub; }, get DuneSea() { return DuneSea; }, get Pavement() { return Pavement; }, get Oasis() { return Oasis; }, get DryRiverbed() { return DryRiverbed; }, get SaltFlats() { return SaltFlats; }, get CrackedBed() { return CrackedBed; }, get SandSea() { return SandSea; }, get Treeline() { return Treeline; }, get Scree() { return Scree; }, get Cliffs() { return Cliffs; }, get Snowfield() { return Snowfield; }, get PeakGlacier() { return PeakGlacier; }, get Floodplain() { return Floodplain; }, get Canyon() { return Canyon; }, get Delta() { return Delta; }, get ReedBed() { return ReedBed; }, get BogEdge() { return BogEdge; }, get SandBeach() { return SandBeach; }, get Shingle() { return Shingle; }, get SeaCliffs() { return SeaCliffs; }, get Dunes() { return Dunes; }, get SaltMarsh() { return SaltMarsh; }, get StiltSwamp() { return StiltSwamp; }, get Reef() { return Reef; }, get WeedBeds() { return WeedBeds; }, get SeaIce() { return SeaIce; }, get DeepSea() { return DeepSea; }, get Trench() { return Trench; }, get FjordS() { return FjordS; }, get TroughS() { return TroughS; }, get CirqueS() { return CirqueS; }, get MoraineS() { return MoraineS; }, get Erratics() { return Erratics; }, get Fan() { return Fan; }, get Mesas() { return Mesas; }, get Tors() { return Tors; }, get Gullies() { return Gullies; }, get KarstS() { return KarstS; }, get TowerKarst() { return TowerKarst; }, get LoessHills() { return LoessHills; }, get Yardangs() { return Yardangs; }, get Platform() { return Platform; }, get FogCoast() { return FogCoast; }, get SubNames() { return SubNames; }, get IceOld() { return IceOld; }, get IceCut() { return IceCut; }, get IceBroad() { return IceBroad; }, get IceRagged() { return IceRagged; }, get IceBroadW() { return IceBroadW; }, get IceRaggedW() { return IceRaggedW; }, get IceSeal() { return IceSeal; }, get IceSealW() { return IceSealW; }, get IceTurn() { return IceTurn; }, IceWob, SubAt, get BiomeColors() { return BiomeColors; }, get SubColors() { return SubColors; }, get SubParent() { return SubParent; }, get HistSteps() { return HistSteps; }, get HG() { return HG; }, get YoungSeaChance() { return YoungSeaChance; }, get RiftReach() { return RiftReach; }, get DriftGap() { return DriftGap; }, get DriftEdge() { return DriftEdge; }, get DriftTurn() { return DriftTurn; }, get GroupMax() { return GroupMax; }, get SuperEdge() { return SuperEdge; }, get DriftReach() { return DriftReach; }, get LloydRounds() { return LloydRounds; }, get SpreadPasses() { return SpreadPasses; }, get SpreadR() { return SpreadR; }, get ContGapNote() { return ContGapNote; }, get SuperLeg() { return SuperLeg; }, get SuperSpan() { return SuperSpan; }, get SuperBay() { return SuperBay; }, get LobeDeep() { return LobeDeep; }, get SuperShapeNote() { return SuperShapeNote; }, get ForcedJoin() { return ForcedJoin; }, get JoinRoom() { return JoinRoom; }, get SuperWide() { return SuperWide; }, get LandShare() { return LandShare; }, get Terrane() { return Terrane; }, get Terranes() { return Terranes; }, get TerraneCont() { return TerraneCont; }, get SutureDist() { return SutureDist; }, get RiftBorn() { return RiftBorn; }, get YoungSea() { return YoungSea; }, get Groups() { return Groups; }, get GroupOf() { return GroupOf; }, get GDirX() { return GDirX; }, get GDirZ() { return GDirZ; }, get GSpin() { return GSpin; }, get GCenX() { return GCenX; }, get GCenZ() { return GCenZ; }, get HSpinC() { return HSpinC; }, get HSpinS() { return HSpinS; }, get SpinMin() { return SpinMin; }, get SpinMax() { return SpinMax; }, get AwayRest() { return AwayRest; }, get DirFromDrift() { return DirFromDrift; }, get SpinTry() { return SpinTry; }, get HOffX() { return HOffX; }, get HOffZ() { return HOffZ; }, get PieceStartX() { return PieceStartX; }, get PieceStartZ() { return PieceStartZ; }, get histCont0() { return histCont0; }, get histTer0() { return histTer0; }, get YsA() { return YsA; }, get YsB() { return YsB; }, get partner() { return partner; }, get PiecePlate() { return PiecePlate; }, get DriftRounds() { return DriftRounds; }, get Trails() { return Trails; }, get RangeYoung() { return RangeYoung; }, get RangeMid() { return RangeMid; }, get RangeOld() { return RangeOld; }, get HistNote() { return HistNote; }, get DriftNote() { return DriftNote; }, ChamferH, MakeForward, StartCellOf, MakeYoungSea, MakeHistory, get YoungSeaNote() { return YoungSeaNote; }, TrailAt, get PlateGroup() { return PlateGroup; }, ThinNote, get GUp() { return GUp; }, get GCoast() { return GCoast; }, get GArc0() { return GArc0; }, get GRift0() { return GRift0; }, get GMid0() { return GMid0; }, get GShelf() { return GShelf; }, get GSz() { return GSz; }, get GOceanDist() { return GOceanDist; }, get GJoinDist() { return GJoinDist; }, get GContDist() { return GContDist; }, get HotX() { return HotX; }, get HotZ() { return HotZ; }, get Oro() { return Oro; }, get ArcC() { return ArcC; }, get Isl() { return Isl; }, get RiftZ() { return RiftZ; }, get MidZ() { return MidZ; }, get Hot() { return Hot; }, get Craton() { return Craton; }, get Basin() { return Basin; }, get Margin() { return Margin; }, get SedT() { return SedT; }, get Datum() { return Datum; }, get Frame() { return Frame; }, get MetaTop() { return MetaTop; }, get BdB() { return BdB; }, get ContF() { return ContF; }, get Rock() { return Rock; }, MakeGeo, BoxBlur, At, Hash3, Noise3, Wave, Frac, GroundAt, ColAt, RockAt, SoilAt, Deep, GoldVein, BasaltOres, GabbroOres, get RockColors() { return RockColors; }, get NoErode() { return NoErode; }, get Elev0() { return Elev0; }, get Temp0() { return Temp0; }, get Rain0() { return Rain0; }, get Wear() { return Wear; }, get IceWas() { return IceWas; }, get Trough() { return Trough; }, get Moraine() { return Moraine; }, get Alluvium() { return Alluvium; }, get Loess() { return Loess; }, get Karst() { return Karst; }, get Dune() { return Dune; }, get ScreeT() { return ScreeT; }, get SurfK() { return SurfK; }, get LoessShare() { return LoessShare; }, get Coast() { return Coast; }, get Fjord() { return Fjord; }, get Head() { return Head; }, get ErodeRounds() { return ErodeRounds; }, get KRiver() { return KRiver; }, get KIce() { return KIce; }, Erodibility, Dissolves, get rn() { return rn; }, Route, Erode, get KeepAll() { return KeepAll; }, get PlanHash() { return PlanHash; }, get KeepHash() { return KeepHash; }, KeepDoubles, KeepInts, KeepBytes, KeepBools, get KeepNames() { return KeepNames; }, get KeepNaN() { return KeepNaN; }, Keep, KeepFingerprint, get GravelRock() { return GravelRock; }, get GravelMaxSum() { return GravelMaxSum; }, get GravelRocks() { return GravelRocks; }, MakeGravelRock, Drop, ColH, CAt, Draw, get riverCache() { return riverCache; }, RiversFor, Probe, SurfaceHere, DrawBlockColumn, BedBlock, TopBlock, Snow, StillTop, PlanTreeHook, IsLeavesHook, get TreeReach() { return TreeReach; }, get TreeMax() { return TreeMax; }, Trees, TreeGround, TreeKind, StiltWater, get Stairs() { return Stairs; }, SetStairs, SetTestOff, FindStairs, StairFits, StairElsewhere, get LastTested() { return LastTested; }, DrySpots, Wild, WildSpot, Cover, Iced, get FreezeSummer() { return FreezeSummer; }, BlockOf, Surface, PatchHere, SurfBlock, Resolve, get Wobble() { return Wobble; }, get SurfJ() { return SurfJ; }, SurfCell, RockAt2, get Keep0() { return Keep0; }, get Grassy0() { return Grassy0; }, get LandGravel0() { return LandGravel0; }, get HostGravel0() { return HostGravel0; }, Soft, GrassyOf, get Bank() { return Bank; }, get BankSlope() { return BankSlope; }, get Pieces() { return Pieces; }, RiversNear, get Meander() { return Meander; }, RiverAt, HostAt, IsOre, RockId, GravelOf, OreId, SetLand, SetQList, get QSpots() { return QSpots; }, get QUnder() { return QUnder; }, Quest, SeaBedRock, LichenGround, BushSoil, get __export() { return __export; } };
 }
 </script>
 <script>
@@ -6085,7 +6171,7 @@ function EarthPlan(seed, size, room = 0, __from = null) {
 // the very first were 26.11.14_1, _2, _3).
 // publish-update.bat sets this for you each time you publish (don't edit it by hand).
 // Every published version stays playable in versions/<folder>/ (see versions.html).
-const GAME_VERSION = 'Beta 0.1.7.0';
+const GAME_VERSION = 'Beta 0.1.7.1';
 // compare two versions: negative if a is older than b, 0 if the same, positive if a is newer.
 // The old date versions come first, then Alpha, then Beta, then any other name; within those, by the numbers.
 function compareVersions(a, b) {
@@ -6146,7 +6232,7 @@ const validBiomes = b => typeof b === "number" && b >= BIOMES_MIN && b <= BIOMES
 // knows (so a world made while testing, or one from a later version, is never grown differently). Both switches must match the
 // desktop version's (OreSpreadReady, EerieReady). (Test: ?orespread in the address gives new worlds the ore spread, ?eerieon the
 // staircases; ?eerieon also turns on the rare events, see Rare events.)
-const LAND_KNOWN = 9;   // (9: Earthlike worlds' land, gen 4 only: see EARTH_LAND. Out for good from Beta 0.1.6.0, so what it grows must never change)
+const LAND_KNOWN = 10;   // (9 and 10: Earthlike worlds' lands, gen 4 only: see EARTH_LAND. 9 was out for good from Beta 0.1.6.0, so what it grows must never change; 10 from Beta 0.1.7.1)
 const ORE_SPREAD_READY = false;
 const EERIE_READY = true;
 const EERIE_ON = EERIE_READY || /[?&]eerieon\b/.test(location.search);
@@ -6156,7 +6242,7 @@ const EERIE_ON = EERIE_READY || /[?&]eerieon\b/.test(location.search);
 // testing.) It must match the desktop version's (EarthlikeReady).
 const EARTHLIKE_READY = true;
 const EARTHLIKE_ON = EARTHLIKE_READY || /[?&]earthlike\b/.test(location.search);   // (test: ?earthlike, while EARTHLIKE_READY was false)
-const EARTH_LAND = 9;   // (an Earthlike world's land: what it grows with)
+const EARTH_LAND = 10;   // (a new Earthlike world's land: what it grows with. 10 (Beta 0.1.7.1): land 9 with Q, the mussel beds, ground lichen, berry bushes and milkweed)
 const ROCK_BLOBS_READY = true;   // (must match the desktop version's World.RockBlobsReady)
 const ROCK_BLOBS_ON = ROCK_BLOBS_READY || /[?&]rockblobs\b/.test(location.search);
 const ORE_SPREAD_ON = ORE_SPREAD_READY || /[?&]orespread\b/.test(location.search);
@@ -6549,7 +6635,13 @@ const torchBurn = new Map();   // world index of a lit or smoldering torch spot 
 const crops = new Map();      // world index of a growing (not yet ripe) crop (its lucky ticks: farmTicks, see Seasonal farming)
 const vines = new Map();      // world index of a grown Cantaloupe vine
 const saplings = new Map();   // world index of a sapling (see Saplings)
-const grown = new Set();      // the blocks saplings grew into trees: saved like your changes, but natural, not put there by you (see isNatural)
+// the blocks saplings grew into trees: saved like your changes, but natural, not put there by you (see isNatural). (Beta 0.1.7.1:
+// also what a change the game made by itself left on natural ground, see setBlockGame; and each change tells the player count)
+class NotedGrown extends Set {
+  add(i) { super.add(i); notePlayer(i); return this; }
+  delete(i) { const had = super.delete(i); if (had) notePlayer(i); return had; }
+}
+const grown = new NotedGrown();
 const soils = new Set();      // world index of every tilled / fertilized soil block
 const fertLeft = new Map();   // world index of fertilized soil -> ripe harvests it has left (FARM.fertHarvests to start)
 const soilIdle = new Map();   // world index of dry, empty tilled soil -> seconds it has been like that
@@ -6976,7 +7068,35 @@ addBlockRows(doorRows(BLOCK_DATA.EARTH_DOORS || []));
 for (const r of BLOCK_DATA.EARTH_DOORS || []) DOOR_OF_ITEM.set(r.item, r.first);
 addBlockRows(formRows(BLOCK_DATA.EARTH_FORMS || []));
 for (const r of BLOCK_DATA.EARTH_FORMS || []) { const b = rowIdFor(r.of, 'EARTH_FORMS'); SPLITTABLE.push(b); FORM_ITEMS.set(b, r); }   // (after FORMS': the Shapes tab and the Cutter)
-const isShown = id => EARTHLIKE_ON || !(BLOCKS[id] && BLOCKS[id].earthlike);   // (hidden until Earthlike worlds come; ?earthlike shows them too)
+// (Beta 0.1.8.0 "Herds and Hunters") every new block and item row of the update, read after everything above so nothing before
+// them moves. living: a living block with stages (bush: 0 bare, 1 leafy, 2 flowering, 3 ripe; lichen: 0 patchy .. 3 overgrown;
+// mussel: 0 sparse, 1 thick, 2 crowded); face: lichen's side (the side of its space the block it grows on is: 0 floor, 1 ceiling,
+// 2 +x, 3 -x, 4 +z, 5 -z); kind: a bush's kind, or a Butterfly Jar's butterfly; step: the release that shows the row
+addBlockRows(BLOCK_DATA.HERDS || []);
+// the living blocks, by number: Lichen = 3970 + face x 4 + stage; a bush = 5061 + kind x 4 + stage; a Mussel Bed = 5090 + stage;
+// a Butterfly Jar = 3725 + kind. (The same as the desktop version's.)
+const LICHEN = 3970, BUSH = 5061, MUSSEL_BED = 5090, GLASS_JAR = 3724, BUTTERFLY_JAR = 3725;
+const BUSH_KINDS = ['blueberry', 'lingonberry', 'raspberry', 'blackberry', 'saskatoon', 'prickly_pear', 'guava'];
+const JAR_KINDS = ['cabbage_white', 'common_blue', 'swallowtail', 'peacock', 'mourning_cloak', 'painted_lady', 'monarch', 'blue_morpho'];
+// (Beta 0.1.8.0) a row of a step still to come (blocks.json step, numbers.json HIDDEN_STEPS) is a real block (it loads, draws and
+// saves), just not offered yet: not in Items, creative, the Shapes tab or search. The steps by name, so the number of releases
+// doesn't change the data; each step's release takes its name out of HIDDEN_STEPS, and 0.1.8.0 leaves it empty
+const STEP_NAMES = ['herds', 'seas', 'butterflies', 'weathering'];
+const HIDDEN_STEPS = NUMBERS.HIDDEN_STEPS || [];
+const isHidden = id => !!(BLOCKS[id] && BLOCKS[id].step !== undefined && HIDDEN_STEPS.includes(BLOCKS[id].step));
+const isShown = id => (EARTHLIKE_ON || !(BLOCKS[id] && BLOCKS[id].earthlike)) && !isHidden(id);
+// (Beta 0.1.7.1) berries, lichen and mussels: see "Berries, lichen and mussels" for the rules
+const BERRY = 727, RAW_MUSSELS = 736;   // (Blueberries + the bush's kind; Raw Mussels)
+const isBushId = id => id >= BUSH && id < BUSH + 28, bushKindOf = id => (id - BUSH) >> 2;
+const bushLeafy = id => id >= BUSH && id < BUSH + 28 && ((id - BUSH) & 3) === 1;   // (what a bush is stored as)
+const isLichenId = id => id >= LICHEN && id < LICHEN + 24;
+const isMusselBed = id => id >= MUSSEL_BED && id <= MUSSEL_BED + 2;
+const bushPicked = new Map();      // block index -> the day the bush there was picked (the host's list; a friend has a copy)
+const bushCache = new Map();       // block index x 8 + kind -> [bare, b] for the day bushCacheD
+let bushCacheD = null, bushCells = null;
+const bushDrawn = new Map();       // chunk key -> [index, shown id, ...]: the leafy bushes it was drawn with
+const musselList = [], musselPos = new Map(), musselCols = new Map();   // (host) the Mussel Beds in the land that's loaded
+let spreadFrom = null;             // the first day a 0.1.7.1 or later game ran this world (the save's "spreadFrom")   // (Earthlike's: hidden until Earthlike worlds came; ?earthlike shows them too)
 const formOf = id => BLOCKS[id] && BLOCKS[id].form;
 // ---- Keys: a name for every id that both editions make the same way, so the shared data files (data/*.json) can say
 // "oak_planks" or "slab:oak_planks" instead of a number. Made from what each block IS, not just its name:
@@ -6984,9 +7104,10 @@ const formOf = id => BLOCKS[id] && BLOCKS[id].form;
 //   made from another block: snowy:<key> (snowlogged), piece:<key>, slab: vslab: stairs: vstairs: quarter: vquarter:<key>
 //   one of several states of a block: <key>#<state>,<state>... (in this order, each only when it isn't the usual one):
 //     layer=N (deep stone, deep cobblestone, bricks, chiseled, deep ores: layers 2-8), wall=N (torches: 1-4) and count=N
-//     (2-4), facing=N (Kiln and Furnace: 1-3) and lit, level=N (water: 1-7), stage=N (Grain and the other crops: always, so
-//     the plain key is the item), top (Corn's upper block), layers=N (snow: 2-7), axis=N (a lying log: 1-2), look=N (Red Bricks' other looks: 1-3), placed (a
-//     Rock, Clay Ball or Brick put down: the plain key is the item)
+//     (2-4), facing=N (Kiln and Furnace: 1-3) and lit, level=N (water: 1-7), face=N (lichen: 0-5, always, Beta 0.1.8.0),
+//     stage=N (Grain and the other crops, and the living blocks: always, so the plain key is the item), top (Corn's upper
+//     block), kind=K (a Butterfly Jar's butterfly; a bush's kind is in its name), layers=N (snow: 2-7), axis=N (a lying log:
+//     1-2), look=N (Red Bricks' other looks: 1-3), placed (a Rock, Clay Ball or Brick put down: the plain key is the item)
 // keyTable(): "id<TAB>key" for every id, sorted by id (test: compare it with the desktop version's --keydump).
 function blockKey(id) {
   if (id === 0) return 'air';
@@ -7009,8 +7130,10 @@ function keyStates(b) {
   if (b.front) { if (b.facing) s.push('facing=' + b.facing); if (b.lit) s.push('lit'); }
   if (b.level) s.push('level=' + b.level);
   if (b.flow !== undefined) s.push('flow=' + b.flow, 'pace=' + b.pace);   // (river water: always both)
+  if (b.living === 'lichen') s.push('face=' + (b.face | 0));   // (Beta 0.1.8.0: lichen's face, then its stage)
   if (b.stage !== undefined) s.push('stage=' + b.stage);
   if (b.top) s.push('top');   // (a two-tall plant's upper block: Corn's, Tall Grass's...)
+  if (b.kind !== undefined && !b.living) s.push('kind=' + b.kind);   // (Beta 0.1.8.0: a Butterfly Jar's butterfly)
   if (b.shape === 'snow' && b.layers > 1) s.push('layers=' + b.layers);
   if (b.axis) s.push('axis=' + b.axis);
   if (b.look) s.push('look=' + b.look);
@@ -9097,6 +9220,10 @@ const WXF = (() => {
   }
   return f;
 })();
+// (Beta 0.1.7.1) lichen: on the floor (face 0) a buried plant (any snow covers it); on a ceiling or a side (faces 1-5) passed
+// over like air by the walk down a column (and under leaves), so snow lies over it where it would lie in the air
+for (let f = 0; f < 6; f++) for (let s = 0; s < 4; s++) if (BLOCKS[LICHEN + 4 * f + s]) WXF[LICHEN + 4 * f + s] = F_THRU | F_MAY | (f ? 0 : F_PLANT);
+const wxAirOf = b => b >= LICHEN + 4 && b < LICHEN + 24 ? 0 : b;
 const wxHolds = b => !!(WXF[b] & F_HOLD);
 const wxMinute = () => Math.floor(worldClock / 60);
 const wxClampX = cx => Math.max(0, Math.min(weatherCols() - 1, cx)), wxClampZ = cz => Math.max(0, Math.min(weatherRows() - 1, cz));
@@ -9214,19 +9341,19 @@ function wxStruct(x, z) {
   wxStructs.set(c, s);
   if (!wxGrown(x, z)) return s;
   let y = Math.min(WY, chunkTopAt(x >> 4, z >> 4)) - 1, leaves = false;
-  while (y >= 0 && !world.at(x, y, z)) y--;
+  while (y >= 0 && !wxAirOf(world.at(x, y, z))) y--;
   const topY = y;
   while (y >= 0) {
-    const b = world.at(x, y, z), f = WXF[b], below = y > 0 ? world.at(x, y - 1, z) : 3, open = leaves ? 0 : 1;
+    const b = world.at(x, y, z), f = WXF[b], below = y > 0 ? wxAirOf(world.at(x, y - 1, z)) : 3, open = leaves ? 0 : 1;
     if ((f & F_LOG) && (isPieces(b) || (WXF[below] & F_HOLD))) { s.spots.push(y, WX_LOGGED, 0, 0); break; }
     if ((f & F_PLANT) && (WXF[below] & F_HOLD)) { s.spots.push(y, WX_BURIED, open, open ? wxDrift(x, z, y) : 0); break; }
     if (isSnow(b)) { s.spots.push(y, WX_LAND, open | BLOCKS[b].layers << 1, open ? wxDrift(x, z, y) : 0); break; }
-    const above = y + 1 < WY ? world.at(x, y + 1, z) : 0;
+    const above = y + 1 < WY ? wxAirOf(world.at(x, y + 1, z)) : 0;
     if (b === WATER) { if (!above) { s.water = y; s.wOpen = open; s.wDrift = open ? wxDrift(x, z, y + 1) : 0; } break; }
     if ((f & F_HOLD) && !above) s.spots.push(y + 1, (f & F_LEAF) ? WX_LEAF : leaves ? WX_UNDER : WX_OPEN, open, (f & F_LEAF) || leaves ? 0 : wxDrift(x, z, y + 1));
     if (!(f & F_LEAF)) break;
     leaves = true; y--;
-    while (y >= 0 && !world.at(x, y, z)) y--;
+    while (y >= 0 && !wxAirOf(world.at(x, y, z))) y--;
   }
   // eaves: real air under a block that holds snow (not leaves), beside an open edge (a side neighbour that's air with its
   // column's TOP below; off the world or ungrown never is one), whose own hash lets an icicle hang there
@@ -9279,10 +9406,12 @@ function wxView(x, z, M) {
 // THE READER: the block at (x, y, z) as play sees it (x, z inside the world, 0 <= y < WY)
 function seenAt(x, y, z) {
   const b = world.at(x, y, z);
-  if (!WINTER || !(WXF[b] & F_MAY)) return b;
-  const v = wxView(x, z, wxMinute());
-  for (let j = 0; j < v.length; j += 2) if (v[j] === y) return v[j + 1] < 0 ? ICICLE : v[j + 1];
-  return b;
+  if (!(WXF[b] & F_MAY)) return b;
+  if (WINTER) {
+    const v = wxView(x, z, wxMinute());
+    for (let j = 0; j < v.length; j += 2) if (v[j] === y) return v[j + 1] < 0 ? ICICLE : v[j + 1];
+  }
+  return bushLeafy(b) ? bushShown(x, y, z, b) : b;   // (Beta 0.1.7.1: a bush shows its day's stage)
 }
 // (drawing a chunk: its 256 columns' views at once, or null when none shows anything)
 function wxChunkViews(cx, cz) {
@@ -9738,8 +9867,8 @@ function farmWetFrom(soilSet, sources) {
 }
 // frost: an unripe crop (or a grown vine) becomes a Withered Crop; a Corn's top goes too
 function farmWither(x, y, z) {
-  if (cropOf(getBlock(x, y, z)) === 'corn') { const up = getBlock(x, y + 1, z); if (BLOCKS[up] && BLOCKS[up].crop === 'corn' && BLOCKS[up].top) setBlock(x, y + 1, z, 0); }
-  setBlock(x, y, z, WITHERED_CROP);
+  if (cropOf(getBlock(x, y, z)) === 'corn') { const up = getBlock(x, y + 1, z); if (BLOCKS[up] && BLOCKS[up].crop === 'corn' && BLOCKS[up].top) setBlockGame(x, y + 1, z, 0); }
+  setBlockGame(x, y, z, WITHERED_CROP);
 }
 // a grown vine's melon: on the first free side (empty, on ground a melon can lie on) going round +x, -x, +z, -z from the hash's side
 function farmMelon(x, y, z, s) {
@@ -9747,7 +9876,7 @@ function farmMelon(x, y, z, s) {
   for (let k = 0; k < 4; k++) {
     const [dx, dz] = MELON_SIDES[(k0 + k) % 4], under = getBlock(x + dx, y - 1, z + dz);
     if (getBlock(x + dx, y, z + dz) || !(plantsLikeGrass(under) || plantsLikeDirt(under) || under === 6 || isSoil(under))) continue;
-    setBlock(x + dx, y, z + dz, melon);
+    setBlockGame(x + dx, y, z + dz, melon);
     useFertilizer(idx(x, y - 1, z));
     return true;
   }
@@ -9785,13 +9914,13 @@ function farmStepBlock(i, s, M, wetAt, ticks, cellAt = seasonCell, live = false)
     if (k < 3) { ticks.set(i, k); return; }
     ticks.set(i, 0);                                                          // 4. 3 lucky ticks
     if (vine) { farmMelon(x, y, z, s); return; }
-    if (c === 'grain') { setBlock(x, y, z, id + 1); return; }
+    if (c === 'grain') { setBlockGame(x, y, z, id + 1); return; }
     const st = b.stage + 1, top = CORN_TOP[st];
     if (c === 'corn' && top) {   // (Corn's top only into air, or its own top; else it waits at 2 ticks)
       const up = getBlock(x, y + 1, z);
       if (up && !(BLOCKS[up] && BLOCKS[up].crop === 'corn' && BLOCKS[up].top)) { ticks.set(i, 2); return; }
-      setBlock(x, y, z, CROP_STAGES[c][st]); setBlock(x, y + 1, z, top);
-    } else setBlock(x, y, z, CROP_STAGES[c][st]);
+      setBlockGame(x, y, z, CROP_STAGES[c][st]); setBlockGame(x, y + 1, z, top);
+    } else setBlockGame(x, y, z, CROP_STAGES[c][st]);
     return;
   }
   if (b.grows) {   // a sapling: waits under saplingAt; 3 lucky ticks and it grows if it has room (else it tries at its next tick)
@@ -11415,6 +11544,20 @@ function addFlat(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache, lift
   // both sides, so it shows whichever way round the corners ended up
   ind.push(base, base + 1, base + 2, base + 2, base + 1, base + 3, base, base + 2, base + 1, base + 2, base + 3, base + 1);
 }
+// (Beta 0.1.8.0) lichen: its picture on the face of the block it grows on (its face: 0 the floor, 1 the ceiling, 2 +x, 3 -x,
+// 4 +z, 5 -z), just off it, lined up with that face's own picture (not turned), in that face's shade, seen from both sides
+const LICHEN_OUT = [[0, 1, 0], [0, -1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];   // (by face: the way out of the block it grows on)
+function addLichen(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache) {
+  const n = LICHEN_OUT[b.face | 0], f = FACES.find(f => f.dir[0] === n[0] && f.dir[1] === n[1] && f.dir[2] === n[2]);
+  const light = anyLight ? LIGHT_CURVE(lightAt(x, y, z)) : 0, sky = skyExposure(x, y, z, skyCache);
+  const s = f.shade * (0.75 + 0.25 * Math.min(1, y / 20)), tile = b.t[0], base = pos.length / 3;
+  for (const c of f.c) {   // (the corners of that block's face, moved out 0.02)
+    pos.push(x - n[0] + c[0] + n[0] * 0.02, y - n[1] + c[1] + n[1] * 0.02, z - n[2] + c[2] + n[2] * 0.02);
+    uv.push(...atlasUV(tile, c[3], c[4]));
+    col.push(s, s, s); lt.push(light); sk.push(sky);
+  }
+  ind.push(base, base + 1, base + 2, base + 2, base + 1, base + 3, base, base + 2, base + 1, base + 2, base + 3, base + 1);
+}
 // the Cutter's saw blade: the top half of the cutter_saw picture, standing up across the middle of the block above its half-tall base,
 // seen from both sides
 function addSaw(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache) {
@@ -11565,6 +11708,7 @@ function buildChunk(cx, cy, cz) {
   const se = []; seasSink = se;   // (Beta 0.1.6.4: the seasons' looks, see seasonMark)
   // (Beta 0.1.7.0) the winter as play sees it: this chunk's columns at once, and the blocks round it through seenBlock
   const wv = WINTER ? wxChunkViews(cx, cz) : null;
+  const bl = [];   // (Beta 0.1.7.1) the leafy bushes drawn here, and as what (see herdsPump)
   const seenN = (x, y, z) => {
     if (!wv || (x >> 4) !== cx || (z >> 4) !== cz || y < 0 || y >= WY) return seenBlock(x, y, z);
     const b = world.at(x, y, z), v = WXF[b] & F_MAY ? wv[((z & 15) << 4) | (x & 15)] : null;
@@ -11573,6 +11717,7 @@ function buildChunk(cx, cy, cz) {
   for (let y = y0; y < top; y++) for (let z = cz * CS; z < cz * CS + CS; z++) for (let x = cx * CS; x < cx * CS + CS; x++) {
     let id = world.at(x, y, z);
     if (wv && (WXF[id] & F_MAY)) { const v = wv[((z & 15) << 4) | (x & 15)]; if (v) id = wxPick(v, y, id); }
+    if (bushLeafy(id)) { const s = bushShown(x, y, z, id); bl.push(idx(x, y, z), s); id = s; }   // (Beta 0.1.7.1: the bush's day)
     if (!id) continue;
     let b = BLOCKS[id];
     if (b.snowed) {   // snowlogged: what it holds, then its layer of snow is drawn below like any snow
@@ -11599,6 +11744,7 @@ function buildChunk(cx, cy, cz) {
     }
     if (b.shape === 'fence') { addFence(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight ? LIGHT_CURVE(lightAt(x, y, z)) : 0, skyExposure(x, y, z, skyCache)); continue; }
     if (b.shape === 'flat') { addFlat(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); continue; }
+    if (b.shape === 'lichen') { addLichen(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache); continue; }
     if (b.shape === 'plant') { const v0 = pos.length / 3; addPlant(x, y, z, b, pos, uv, col, lt, sk, ind, anyLight, skyCache, id === ICICLE && icicleStageAt(x, y, z) === 1); seasonMark(v0, pos.length / 3, seasonBlockFlags(id), x, y, z); continue; }
     if (b.liquid) { addWater(x, y, z, id, wpos, wuv, wcol, wlt, wsk, wind, anyLight, skyCache, wsl); continue; }
     if (id === PIECES) { addPieces(x, y, z, pos, uv, col, lt, sk, ind, anyLight, skyCache, undefined, tint); continue; }
@@ -11652,6 +11798,7 @@ function buildChunk(cx, cy, cz) {
   seasSink = null;
   const k = chunkKey(cx, cy, cz);
   if (WINTER) wxSigs.set(k, wxSectionSig(cx, cy, cz));   // (Beta 0.1.7.0: what the winter looked like when it was drawn)
+  if (bl.length) bushDrawn.set(k, bl); else bushDrawn.delete(k);
   if (tn.length) while (tn.length < pos.length) tn.push(0);
   if (se.length) while (se.length < pos.length / 3 * 4) se.push(0);
   const pack = (pos, uv, col, lt, sk, ind, tn, sl, se) => ind.length ? { pos: new Float32Array(pos), uv: new Float32Array(uv), col: new Float32Array(col), lt: new Float32Array(lt), sk: new Float32Array(sk), ind: new Uint32Array(ind), tn: tn && tn.length ? new Float32Array(tn) : null, sl: sl && sl.some(Boolean) ? new Float32Array(sl) : null, se: se && se.length ? new Int16Array(se) : null } : null;
@@ -11971,18 +12118,48 @@ class NotedEdits extends Map {
     const k = ((Math.floor(i / WX) % WZ) >> 4) * NCX + ((i % WX) >> 4);
     let l = colEdits.get(k); if (!l) colEdits.set(k, l = new Set());
     l.add(i);
+    notePlayer(i);
     return this;
   }
 }
 const edits = EARTH ? new NotedEdits() : new Map();   // every block you've changed (world index -> block id): this is what gets saved
+// (Beta 0.1.7.1, Earthlike) the blocks a player put in each column: a spot counts while it's in edits, not grown, and holds a
+// block that isn't air or a liquid (so a dug hole, a grazed field or flowing water isn't a build). Never saved: the save's
+// edits and grown build it again. Hunters don't spawn near builds (buildsNear). Exactly as the desktop version.
+const playerSpots = new Set(), playerCols = new Map();   // world index; column number -> how many
+function notePlayer(i) {
+  if (!EARTH) return;
+  const v = edits.get(i), now = v !== undefined && v !== 0 && !grown.has(i) && !(BLOCKS[v] && BLOCKS[v].liquid);
+  if (now === playerSpots.has(i)) return;
+  const k = ((Math.floor(i / WX) % WZ) >> 4) * NCX + ((i % WX) >> 4), n = (playerCols.get(k) || 0) + (now ? 1 : -1);
+  if (now) playerSpots.add(i); else playerSpots.delete(i);
+  if (n > 0) playerCols.set(k, n); else playerCols.delete(k);
+}
+// is any block a player put within r of block (x, z)? By column: any column holding one whose square of blocks
+// [cx*16, cx*16+15] x [cz*16, cz*16+15] is within straight-line distance r, to its nearest block (32 east of a column's last
+// block is near, 33 isn't). Exactly as the desktop version.
+function buildsNear(x, z, r) {
+  if (!playerCols.size) return false;
+  x = Math.floor(x); z = Math.floor(z);
+  const c0 = Math.max(0, (x - r) >> 4), c1 = Math.min(NCX - 1, (x + r) >> 4);
+  const r0 = Math.max(0, (z - r) >> 4), r1 = Math.min(NCZ - 1, (z + r) >> 4);
+  for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) {
+    if (!playerCols.has(cz * NCX + cx)) continue;
+    const dx = Math.max(0, cx * 16 - x, x - (cx * 16 + 15)), dz = Math.max(0, cz * 16 - z, z - (cz * 16 + 15));
+    if (dx * dx + dz * dz <= r * r) return true;
+  }
+  return false;
+}
 if (EARTH) world.setUngrownRead(i => { const v = edits.get(i); return v === undefined ? 120 : v; });   // (see world: a spot not grown)
 function setBlock(x, y, z, id) {
   if (x < 0 || z < 0 || x >= WX || z >= WZ || y < 0 || y >= WY) return;
   const i = idx(x, y, z), old = world.get(i);
+  const bedKeep = old >= MUSSEL_BED && old <= MUSSEL_BED + 2 && id >= MUSSEL_BED && id < old && isNatural(x, y, z);   // (Beta 0.1.7.1: see below)
   if (WINTER && y > 0 && wxHolds(old) && !wxHolds(id) && seenAt(x, y - 1, z) === ICICLE) wxDropIcicle(x, y - 1, z);   // (Beta 0.1.7.0: see Winter)
   world.set(i, id);
   edits.set(i, id);
   grown.delete(i);   // (changed since a sapling grew it: not natural any more)
+  if (bedKeep) grown.add(i);   // (Beta 0.1.7.1) a Mussel Bed going down a stage (a harvest, here or a friend's) stays natural
   if (cracks && cracks.has(i) && old !== id) { cracks.delete(i); showCrack(i, 0); }   // (a cracked block that changed: it's whole again)
   if (!isPieces(id)) pieceMap.delete(i);
   if (isTorch(old)) torches.delete(i);
@@ -11992,6 +12169,7 @@ function setBlock(x, y, z, id) {
   else if (!burnsDown(old) || BLOCKS[old].burn !== BLOCKS[id].burn) torchBurn.set(i, burnTime(BLOCKS[id].burn));
   if (id === CLAY_BALL_BLOCK) { if (old !== id) drying.set(i, DRY_TIME); } else drying.delete(i);
   farmChanged(i, old, id);
+  musselChanged(i, old, id);   // (Beta 0.1.7.1)
   if (isFurnace(old) && !isFurnace(id)) emptyFurnace(i);   // broken: what was in it falls out
   // keep the sky map up to date, and relight nearby chunks if what can see the sky changed
   const wasOpaque = old && !BLOCKS[old].transparent, isOpaque = id && !BLOCKS[id].transparent;
@@ -12111,6 +12289,7 @@ function updateWater(dt) {
 }
 // when a block is removed, torches standing on it or stuck to its sides fall off
 function dropTorchesAround(x, y, z) {
+  livingFallAround(x, y, z);   // (Beta 0.1.7.1: a bush or a Mussel Bed on it, lichen growing on it)
   // (in survival they drop as Burnt Torches you can pick up: a torch that falls goes out)
   // (a torch on a wall falls off it, but snow round it still lies on the ground, so that stays)
   const fall = (tx, ty, tz, t, keepSnow = false) => {
@@ -13613,7 +13792,7 @@ const HEARTS = NUMBERS.HEARTS, MAX_HEALTH = HEARTS * 4;   // (5 hearts)
 player.health = MAX_HEALTH;
 let hurtFlash = 0;
 // amount is in quarter hearts (a mob's damage: 3 = three quarters of a heart). from = what hit you (knocks you away from it)
-function hurtPlayer(amount, from) {
+function hurtPlayer(amount, from, noArmour) {   // (noArmour: Beta 0.1.7.1, a prickly pear)
   if (!SURVIVAL || player.dead) return;
   if (!locked && !invOpen) return;   // nothing hurts you while the game is paused or in a menu
   if (from) {
@@ -13622,7 +13801,7 @@ function hurtPlayer(amount, from) {
   }
   showChange(player.health, 'red');
   let dmg = Math.max(1, Math.round(amount));
-  const guard = armorBlock();
+  const guard = noArmour ? 0 : armorBlock();
   if (guard) { dmg *= 1 - guard; dmg = Math.floor(dmg) + (Math.random() < dmg % 1 ? 1 : 0); wearArmor(); }
   player.health = Math.max(0, player.health - dmg);
   hurtFlash = 0.35;
@@ -14934,7 +15113,7 @@ function calve(a, b) {
 }
 // eaten grass: Dirt for now, back to Grass in a few minutes (tickFarm counts it down)
 function graze(x, y, z) {
-  setBlock(x, y, z, grazedTo(getBlock(x, y, z)));
+  setBlockGame(x, y, z, grazedTo(getBlock(x, y, z)));
   grazed.set(idx(x, y, z), COW.regrowMin + Math.random() * (COW.regrowMax - COW.regrowMin));
   Sound.place(1);
 }
@@ -15195,11 +15374,11 @@ function canForage(m, x, y, z) {
 // foraging done: happier, and for some, a change to the land
 function forageDone(m, x, y, z) {
   const A = ANIMALS[m.type];
-  if (m.type === 'goat') { const t = goatTarget(x, y, z); if (!t) return; setBlock(t[0], t[1], t[2], 0); Sound.place(5); }
+  if (m.type === 'goat') { const t = goatTarget(x, y, z); if (!t) return; setBlockGame(t[0], t[1], t[2], 0); Sound.place(5); }
   if (m.type === 'boar') {
     const g = getBlock(x, y - 1, z);
     if (!grazable(g)) return;
-    setBlock(x, y - 1, z, grazedTo(g)); Sound.place(2);   // (rooted up: Dirt, or a grassy soil's bare soil, which stays)
+    setBlockGame(x, y - 1, z, grazedTo(g)); Sound.place(2);   // (rooted up: Dirt, or a grassy soil's bare soil, which stays)
     if (TRUFFLE > 0 && Math.random() < A.truffleChance) dropItem(TRUFFLE, x + 0.5, y + 0.3, z + 0.5);
   }
   m.happy = Math.min(A.happyMax, m.happy + A.forage.happy);
@@ -15238,7 +15417,7 @@ function chickenWork(m, dt, x, y, z) {
     const i = idx(x, y - 1, z), s = getBlock(x, y - 1, z);
     if (isSoil(s) && !getBlock(x, y, z)) {   // empty tilled soil: it stays tilled, and now and then it's fertilized
       soilIdle.delete(i);
-      if (!BLOCKS[s].fert && Math.random() < A.fertChance) setBlock(x, y - 1, z, soilId(BLOCKS[s].wet, true));
+      if (!BLOCKS[s].fert && Math.random() < A.fertChance) setBlockGame(x, y - 1, z, soilId(BLOCKS[s].wet, true));
     }
   }
   if ((m.peckIn = (m.peckIn ?? randIn(A.peckTime)) - dt) <= 0) {
@@ -15255,9 +15434,9 @@ function peckCrop(x, y, z) {
   const id = getBlock(x, y, z), c = cropOf(id);
   if (!isCrop(id) || isRipeCrop(id)) return;
   const st = isGrain(id) ? id - GRAIN_STAGES[0] : BLOCKS[id].stage, up = getBlock(x, y + 1, z), hasTop = BLOCKS[up] && BLOCKS[up].top;
-  if (st === 0) { setBlock(x, y, z, 0); Sound.place(1); return; }
-  setBlock(x, y, z, c === 'grain' ? id - 1 : CROP_STAGES[c][st - 1]);
-  if (hasTop) setBlock(x, y + 1, z, CORN_TOP[st - 1] || 0);
+  if (st === 0) { setBlockGame(x, y, z, 0); Sound.place(1); return; }
+  setBlockGame(x, y, z, c === 'grain' ? id - 1 : CROP_STAGES[c][st - 1]);
+  if (hasTop) setBlockGame(x, y + 1, z, CORN_TOP[st - 1] || 0);
   Sound.place(1);
 }
 // a deer: remembers the sapling of the last leaves it passed, plants it now and then, and nibbles saplings
@@ -15282,7 +15461,7 @@ function deerWork(m, dt, x, y, z) {
     for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       const b = getBlock(x + dx, y + dy, z + dz);
       if (!(BLOCKS[b] && BLOCKS[b].grows) || Math.hypot(x + dx + 0.5 - m.x, z + dz + 0.5 - m.z) > A.nibbleRange) continue;
-      if (Math.random() < A.nibbleChance) { setBlock(x + dx, y + dy, z + dz, 0); Sound.place(1); m.happy = Math.min(A.happyMax, m.happy + A.forage.happy); }
+      if (Math.random() < A.nibbleChance) { setBlockGame(x + dx, y + dy, z + dz, 0); Sound.place(1); m.happy = Math.min(A.happyMax, m.happy + A.forage.happy); }
       return;
     }
   }
@@ -15531,7 +15710,7 @@ function updateMobs(dt) {
           if ((m.snuffing = (m.snuffing || 0) + dt) >= 1.5) {
             m.snuffing = 0;
             const b = BLOCKS[getBlock(snuff.x, snuff.y, snuff.z)];
-            setBlock(snuff.x, snuff.y, snuff.z, withSnow(torchVariant(b.wi, b.count, b.burn + 1), b.snowed));
+            setBlockGame(snuff.x, snuff.y, snuff.z, withSnow(torchVariant(b.wi, b.count, b.burn + 1), b.snowed));
           }
         } else { m.state = 'walk'; m.snuffing = 0; }
       } else if (hunting) {
@@ -15983,13 +16162,14 @@ addEventListener('mousedown', e => {
   if (e.button === 2 && feedCow()) return;   // holding Grain, looking at a cow: feed it
   if (e.button === 2 && feedAnimalClick()) return;   // holding its food, looking at another animal (or a Clay Jug at a milky goat)
   if (e.button === 2 && plantInstead()) return;   // a Potato or Turnip aimed at bare tilled soil: planted, not eaten
+  if (e.button === 2 && pickBush()) return;   // (Beta 0.1.7.1) a bush shown ripe: its berries
   if (e.button === 2 && eat()) return;   // holding food (survival): right-click eats it
   if (e.button === 2 && useFireEssence()) return;   // holding Fire Essence while gloomed: right-click lifts the gloom
   if (e.button === 2 && throwSnowball()) return;   // holding a Snowball: throw it
   let hit = raycast();
   if (!hit) return;
   let hb = seenBlock(hit.x, hit.y, hit.z);
-  if (WINTER && hb !== getBlock(hit.x, hit.y, hit.z)) {   // (Beta 0.1.7.0) the weather's snow, worked-out ice, an icicle: see winterClick
+  if (WINTER && hb !== bushSeen(hit.x, hit.y, hit.z, getBlock(hit.x, hit.y, hit.z))) {   // (Beta 0.1.7.0) the weather's snow, worked-out ice, an icicle: see winterClick
     const r = winterClick(e.button, hit, hb, HOTBAR[act]);
     if (r === true) return;
     ({ hit, hb } = r);
@@ -16069,6 +16249,7 @@ addEventListener('mousedown', e => {
     if (stageHit(hit.x, hit.y, hit.z, plainOf(hb))) return;   // (breaks in stages: not the last one yet)
     Sound.break(plainOf(hb));
     const cost = breakWear(plainOf(hb));   // (the tool wears after the block is broken, so its last use still counts as that tool)
+    if (livingBreak(hit.x, hit.y, hit.z)) { mobNoise(hit.x, hit.y, hit.z); wearTool(cost); return; }   // (Beta 0.1.7.1: a bush, lichen, a Mussel Bed)
     // leaves: only a Hoe gets the Leaves block itself; anything else (or your hand) just has a 1 in 5 chance of a Stick
     if (isCrop(hb) && !isGrain(hb)) breakCrop(hit.x, hit.y, hit.z, hb);   // (a crop: the seed back, or its harvest; Corn's other half goes too)
     else if (CROP.cantaloupe && hb === idOf('cantaloupe')) giveHarvest('cantaloupe', hit.x, hit.y, hit.z);   // (a melon: its slices)
@@ -16088,6 +16269,7 @@ addEventListener('mousedown', e => {
     mobNoise(hit.x, hit.y, hit.z);
     wearTool(cost);
   }
+  if (e.button === 2 && isLichenId(HOTBAR[act])) { placeLichen(hit); return; }   // (Beta 0.1.7.1) Lichen goes on a face, like a wall torch
   // empty slot or an item: nothing to place (except items that go down on the ground, like a Rock)
   if (e.button === 2 && (!HOTBAR[act] || isItem(HOTBAR[act]) && !BLOCKS[HOTBAR[act]].places)) return;
   if (e.button === 2 && isTorch(HOTBAR[act])) {
@@ -16128,6 +16310,11 @@ addEventListener('mousedown', e => {
     if (BLOCKS[id].shape === 'snow') {   // snow: only on top of a whole block
       if (!snowRests(getBlock(bx, by - 1, bz)) || isWater(there)) return;
       setBlock(bx, by, bz, id); Sound.place(id); mobNoise(bx, by, bz); useOne(); return;
+    }
+    if (isBushId(id)) {   // (Beta 0.1.7.1) a bush: on any ground a land plant takes (a Prickly Pear on Sand too), into air
+      const under = getBlock(bx, by - 1, bz), k = bushKindOf(id);
+      if (by !== hit.y + 1 || there || !bushSoil(k, under)) return;
+      setBlock(bx, by, bz, BUSH + 4 * k + 1); Sound.place(id); mobNoise(bx, by, bz); useOne(); return;
     }
     if (BLOCKS[id].grows) {   // a sapling: on top of Grass, Dirt, Snowy Grass, Swamp Grass, Mud or Peat (Palm, Orange and Palo Verde on Sand too), into air
       const under = getBlock(bx, by - 1, bz);
@@ -16299,6 +16486,330 @@ const isLogBlock = b => { const d = BLOCKS[b]; return !!d && (!!d.log || !!(d.ax
 // Only natural blocks (as the world grew them: no saved edit there) break in stages. Ones a player put down (or changed)
 // break the old way: one click, the old tool rules, and a placed log never fells anything.
 const isNatural = (x, y, z) => { const i = idx(x, y, z); return !edits.has(i) || grown.has(i); };   // (a tree a sapling grew counts as natural)
+// (Beta 0.1.7.1) a change the game makes by itself (an animal, grass growing back, a crop growing or withering) keeps the block's
+// standing: a natural block stays natural, a player's stays the player's. Exactly as the desktop version.
+function setBlockGame(x, y, z, id) {
+  const nat = isNatural(x, y, z);
+  setBlock(x, y, z, id);
+  if (nat && x >= 0 && z >= 0 && x < WX && z < WZ && y >= 0 && y < WY) grown.add(idx(x, y, z));
+}
+// ===================== Berries, lichen and mussels (Beta 0.1.7.1, rules draft 2, the same as the desktop version) =====================
+// BUSHES. A bush is stored as its LEAFY block (what the new land puts down, and what you plant). What everyone sees, aims at and
+// picks is the day's stage, worked out on every machine from the calendar day D and the seasons: an overlay read through seenAt
+// after the winter's view, so nothing ticks and nothing is sent but the picked list. W(d) = the blended Ts at the bush's (x, z)
+// at day d's first minute; only the last 24 days (D - 23 .. D, never below day 0) are looked at.
+// - leaves (not lingonberry, prickly pear or guava, which keep theirs): going back from today, the first day at 4 degrees or
+//   more: in leaf; under 3: bare; neither: in leaf;
+// - fruit: b = the latest day the warmth rose through the kind's mark F (W(b) >= F, W(b - 1) < F); flowering for R days, then
+//   ripe for its ripe days, then leafy. Guava: b = the wet season's start (the blended DRY under 512 when the day before's was
+//   512 or more); with no dry day in the 24, the place's days of the year 3 + h and 15 + h instead; ripe 5 days after b, for 3;
+// - picked: leafy instead of flowering or ripe while b <= the day it was picked; an entry goes 24 days after.
+const BUSH_RULE = [[10, 6, 3], [8, 9, 4], [12, 4, 3], [14, 6, 3], [8, 4, 3], [20, 5, 4], [0, 5, 3]];   // [F degrees, R, ripe days] by kind
+const BUSH_EVERGREEN = [false, true, false, false, false, true, true];
+// a bush of kind k at (x, z) on day D: [bare, b] (b -1: no fruiting in the 24 days)
+function bushLook(x, z, k, D, cellAt) {
+  if (!weatherCells()) return [false, -1];
+  if (!cellAt) cellAt = bushCells || (bushCells = farmCells());
+  const lo = Math.max(0, D - 23), W = new Map(), key = k === 6 ? 'DRY' : 'Ts';
+  const w = d => { let v = W.get(d); if (v === undefined) W.set(d, v = seasonBlend(x, z, 40 * d, key, cellAt)); return v; };
+  let bare = false, b = -1;
+  if (!BUSH_EVERGREEN[k]) for (let d = D; d >= lo; d--) { const v = w(d); if (v >= 64) break; if (v < 48) { bare = true; break; } }
+  if (k === 6) {
+    const dryAt = FARMSEASON.dryAt;
+    let dry = false;
+    for (let d = D; d >= lo && !dry; d--) dry = w(d) >= dryAt;
+    if (dry) { for (let d = D; d >= Math.max(1, lo); d--) if (w(d) < dryAt && w(d - 1) >= dryAt) { b = d; break; } }
+    else {
+      const h = H32(x >> 6, z >> 6, 7239) >>> 30;
+      for (let d = D; d >= lo; d--) { const dl = seasonDlFor(d, z, EARTH, WZ); if (dl === 3 + h || dl === 15 + h) { b = d; break; } }
+    }
+  } else {
+    const F = 16 * BUSH_RULE[k][0];
+    for (let d = D; d >= Math.max(1, lo); d--) if (w(d) >= F && w(d - 1) < F) { b = d; break; }
+  }
+  return [bare, b];
+}
+// the stage shown, 0 bare, 1 leafy, 2 flowering, 3 ripe: from bushLook's [bare, b], on day D, p the day it was picked (or undefined)
+function bushStageOf(e, k, D, p) {
+  if (e[0]) return 0;
+  if (e[1] < 0) return 1;
+  const a = D - e[1], R = BUSH_RULE[k][1], st = a < R ? 2 : a < R + BUSH_RULE[k][2] ? 3 : 1;
+  return st > 1 && p !== undefined && e[1] <= p ? 1 : st;
+}
+function bushStage(i, x, z, k, D) {
+  if (D !== bushCacheD) { bushCache.clear(); bushCacheD = D; }
+  let e = bushCache.get(i * 8 + k);
+  if (!e) { if (bushCache.size > 200000) bushCache.clear(); bushCache.set(i * 8 + k, e = bushLook(x, z, k, D)); }
+  return bushStageOf(e, k, D, bushPicked.get(i));
+}
+const bushShown = (x, y, z, id) => id - 1 + bushStage(idx(x, y, z), x, z, bushKindOf(id), clockDay(worldClock));   // (id: a leafy bush)
+const bushSeen = (x, y, z, b) => bushLeafy(b) ? bushShown(x, y, z, b) : b;
+// the picked list (a save's and a welcome's "picked": [index, day, index, day, ...])
+function bushPickedSet(i, d) {
+  bushPicked.set(i, d);
+  const x = i % WX, z = Math.floor(i / WX) % WZ, y = Math.floor(i / (WX * WZ)), k = chunkKey(x >> 4, Math.floor(y / CS), z >> 4);
+  if (chunkBuiltAt(k)) rebuildSoon.add(k);
+}
+const bushPickedList = () => { const out = []; for (const [i, d] of bushPicked) out.push(i, d); return out; };
+function bushPickedLoad(list) {
+  bushPicked.clear();
+  if (!Array.isArray(list)) return;
+  for (let k = 0; k + 1 < list.length; k += 2) if (Number.isInteger(list[k]) && Number.isInteger(list[k + 1]) && list[k] >= 0 && list[k] < world.length) bushPickedSet(list[k], list[k + 1]);
+}
+// each frame: at a new day the old picks go, and the sections drawn with bushes are looked at (a little each frame) and drawn
+// again where a bush now shows something else
+let herdsDay = null, bushRound = null, bushRoundAt = 0;
+function herdsPump() {
+  const D = clockDay(worldClock);
+  if (spreadFrom === null) spreadFrom = D;
+  if (D !== herdsDay) {
+    herdsDay = D;
+    for (const [i, d] of bushPicked) if (D - d >= 24) bushPicked.delete(i);
+    bushRound = [...bushDrawn.keys()]; bushRoundAt = 0;
+    if (spreadCols.size) { spreadRound = [...spreadCols.keys()]; spreadAt = 0; }
+  }
+  if (spreadRound) {   // (Beta 0.1.7.1: spread-in at the day's turn)
+    const t1 = performance.now();
+    while (spreadAt < spreadRound.length && performance.now() - t1 < 1.5) spreadCheck(spreadRound[spreadAt++]);
+    if (spreadAt >= spreadRound.length) spreadRound = null;
+  }
+  if (!bushRound) return;
+  const t0 = performance.now();
+  while (bushRoundAt < bushRound.length && performance.now() - t0 < 1.5) {
+    const k = bushRound[bushRoundAt++], l = bushDrawn.get(k);
+    if (!l) continue;
+    if (!chunkBuiltAt(k)) { bushDrawn.delete(k); continue; }
+    for (let j = 0; j < l.length; j += 2) {
+      const i = l[j], x = i % WX, z = Math.floor(i / WX) % WZ, y = Math.floor(i / (WX * WZ));
+      if (bushSeen(x, y, z, world.get(i)) !== l[j + 1]) { rebuildSoon.add(k); break; }
+    }
+  }
+  if (bushRoundAt >= bushRound.length) bushRound = null;
+}
+// what a bush gives as it goes (shown: the stage it showed): with a Hoe the bush itself, else its berries if it showed ripe.
+// The berries: 1-3 (prickly pear and guava 1-2), rolled by whoever picks or breaks it
+const berryRoll = k => 1 + Math.floor(Math.random() * (k >= 5 ? 2 : 3));
+function bushGives(x, y, z, shown, hoe) {
+  const k = bushKindOf(shown);
+  if (hoe) collect(BUSH + 4 * k + 1, x, y, z);
+  else if (((shown - BUSH) & 3) === 3) for (let n = berryRoll(k); n > 0; n--) collect(BERRY + k, x, y, z);
+}
+// right-click on a bush shown ripe: its berries, and it goes on the picked list (a friend's through the host)
+function pickBush() {
+  const hit = raycast();
+  if (!hit) return false;
+  const real = getBlock(hit.x, hit.y, hit.z);
+  if (!bushLeafy(real) || seenBlock(hit.x, hit.y, hit.z) !== real + 2) return false;
+  bushGives(hit.x, hit.y, hit.z, real + 2, false);
+  Sound.break(real + 2); mobNoise(hit.x, hit.y, hit.z);
+  const i = idx(hit.x, hit.y, hit.z), D = clockDay(worldClock);
+  bushPickedSet(i, D);
+  if (Net.hosting || Net.client) Net.pick(i, D);
+  return true;
+}
+// breaking one by hand (or with any tool): a bush (see bushGives), lichen (the whole patch: stage + 1 Lichen), a Mussel Bed
+// (thick or crowded: 1-3 Raw Mussels, and it's left sparse; sparse: nothing, and it's water)
+function livingBreak(x, y, z) {
+  const real = getBlock(x, y, z);
+  if (isBushId(real)) { bushGives(x, y, z, bushSeen(x, y, z, real), holding('hoe')); setBlock(x, y, z, 0); dropTorchesAround(x, y, z); return true; }
+  if (isLichenId(real)) { for (let n = ((real - LICHEN) & 3) + 1; n > 0; n--) collect(LICHEN, x, y, z); setBlock(x, y, z, 0); dropTorchesAround(x, y, z); return true; }
+  if (isMusselBed(real)) {
+    if (real > MUSSEL_BED) { for (let n = 1 + Math.floor(Math.random() * 3); n > 0; n--) collect(RAW_MUSSELS, x, y, z); setBlock(x, y, z, MUSSEL_BED); }
+    else setBlock(x, y, z, WATER);
+    return true;
+  }
+  return false;
+}
+// the block at (x, y, z) went: a bush on it goes as if broken by hand, a Mussel Bed on it is water, and lichen growing on any of
+// its faces falls off (stage + 1 Lichen)
+function livingFallAround(x, y, z) {
+  const up = getBlock(x, y + 1, z);
+  if (isBushId(up)) { bushGives(x, y + 1, z, bushSeen(x, y + 1, z, up), false); setBlock(x, y + 1, z, 0); }
+  else if (isMusselBed(up)) setBlock(x, y + 1, z, WATER);
+  for (let f = 0; f < 6; f++) {
+    const o = LICHEN_OUT[f], lx = x + o[0], ly = y + o[1], lz = z + o[2], b = getBlock(lx, ly, lz);
+    if (!isLichenId(b) || ((b - LICHEN) >> 2) !== f) continue;
+    for (let n = ((b - LICHEN) & 3) + 1; n > 0; n--) collect(LICHEN, lx, ly, lz);
+    setBlock(lx, ly, lz, 0);
+  }
+}
+// LICHEN goes on a face of a whole solid block you can't see through, into air: face by the side clicked (its top 0, its bottom
+// 1, its -x side 2, +x 3, -z 4, +z 5: the face says where the block it grows on is). Aimed at lichen, or at a face whose space
+// holds lichen on that face: one stage more (up to overgrown). Lichen on another face there: nothing.
+const lichenHolds = lichenGroundId;   // (the same as Q2's ground)
+// the ground a bush takes (planted, or in the land: desktop's BushSoil): any ground a land plant takes (like Grass or Dirt, the
+// grassy and bare soils, Tundra Moss, Bog Moss, Peat, Rich Soil, Charred Ground, Swamp Grass); a Prickly Pear also Sand
+const bushSoil = (k, t) => plantsLikeGrass(t) || plantsLikeDirt(t) || t === 3920 || t === 3934 || t === PEAT || t === 3931 || t === 3935 || t === 58 || k === 5 && t === 6;
+function placeLichen(hit) {
+  const more = (x, y, z, b) => { if (((b - LICHEN) & 3) === 3) return; setBlock(x, y, z, b + 1); Sound.place(LICHEN); mobNoise(x, y, z); useOne(); };
+  const real = getBlock(hit.x, hit.y, hit.z);
+  if (isLichenId(real)) { more(hit.x, hit.y, hit.z, real); return; }
+  const nx = hit.px - hit.x, ny = hit.py - hit.y, nz = hit.pz - hit.z;
+  const face = ny > 0 ? 0 : ny < 0 ? 1 : nx < 0 ? 2 : nx > 0 ? 3 : nz < 0 ? 4 : nz > 0 ? 5 : -1;
+  if (face < 0 || !lichenHolds(real)) return;
+  const there = getBlock(hit.px, hit.py, hit.pz);
+  if (isLichenId(there)) { if (((there - LICHEN) >> 2) === face) more(hit.px, hit.py, hit.pz, there); return; }
+  if (there) return;
+  setBlock(hit.px, hit.py, hit.pz, LICHEN + 4 * face); Sound.place(LICHEN); mobNoise(hit.px, hit.py, hit.pz); useOne();
+}
+// walking: x 0.7 while your box is in a Blackberry Bramble's space (any stage; not flying); a quarter heart for each whole second
+// it's in a Prickly Pear's (any stage; survival; armour doesn't help), the count starting again when you're out
+let prickleT = 0;
+function bushTouch(dt, flying) {
+  let bramble = false, prickle = false;
+  for (let y = Math.floor(player.y); y < Math.ceil(player.y + P_H); y++)
+    for (let z = Math.floor(player.z - P_HALF); z < Math.ceil(player.z + P_HALF); z++)
+      for (let x = Math.floor(player.x - P_HALF); x < Math.ceil(player.x + P_HALF); x++) {
+        const b = getBlock(x, y, z);
+        if (b >= BUSH + 12 && b < BUSH + 16) bramble = true;
+        else if (b >= BUSH + 20 && b < BUSH + 24) prickle = true;
+      }
+  if (prickle && SURVIVAL && !player.dead) { prickleT += dt; while (prickleT >= 1) { prickleT -= 1; hurtPlayer(1, null, true); } }
+  else prickleT = 0;
+  return bramble && !flying ? 0.7 : 1;
+}
+// MUSSEL BEDS (the host's): each second at most 4096 of the loaded beds at random, each roll's chance x count / 4096. Growing: one
+// stage every 2 game days on average, up to crowded. Spreading, from thick and crowded beds: every 4 game days on average, to one
+// of the 75 spots round it (dx, dz -2..2, dy -1..1) at random, if it's still sea water 1-8 deep, natural, over natural stone,
+// cobble or gravel; otherwise nothing.
+const musselColOf = i => ((Math.floor(i / WX) % WZ) >> 4) * NCX + ((i % WX) >> 4);
+function musselAdd(i) {
+  musselPos.set(i, musselList.length); musselList.push(i);
+  const c = musselColOf(i);
+  let s = musselCols.get(c); if (!s) musselCols.set(c, s = new Set());
+  s.add(i);
+}
+function musselDrop(i) {
+  const p = musselPos.get(i), last = musselList.pop();
+  if (last !== i) { musselList[p] = last; musselPos.set(last, p); }
+  musselPos.delete(i);
+  const s = musselCols.get(musselColOf(i));
+  if (s) s.delete(i);
+}
+function musselChanged(i, old, id) {
+  const was = musselPos.has(i), now = EARTH && isMusselBed(id) && !Net.client;   // (Earthlike worlds only: a bed elsewhere stays as it is)
+  if (now && !was) musselAdd(i); else if (!now && was) musselDrop(i);
+}
+function herdsInstall(cx, cz) {
+  if (Net.client) return;
+  const top = Math.min(WY, chunkTopAt(cx, cz));
+  for (let y = 0; y < top; y++) for (let z = cz * CS; z < cz * CS + CS && z < WZ; z++) for (let x = cx * CS; x < cx * CS + CS && x < WX; x++)
+    if (isMusselBed(world.at(x, y, z))) { const i = idx(x, y, z); if (!musselPos.has(i)) musselAdd(i); }
+}
+function herdsRelease(cx, cz) {
+  const k = cz * NCX + cx, s = musselCols.get(k);
+  if (s) for (const i of [...s]) musselDrop(i);
+  musselCols.delete(k);
+}
+const earthSeaAt = (x, z) => { if (!earthPlan) return false; const c = earthPlan.cell, n = earthPlan.n; return earthPlan.biome[Math.min(n - 1, Math.floor(z / c)) * n + Math.min(n - 1, Math.floor(x / c))] === 15; };   // (the plan's Sea: its Ocean cells)
+// (the sea floor a bed spreads onto: Q1's, desktop's SeaBedRock: a natural stone (Andesite, Sandstone, 4400-4410, 4760-4769), a
+// gravel (Gravel, 5030-5051) or Sand)
+const musselFloor = b => b === 3 || b === 97 || b >= 4400 && b <= 4410 || b >= 4760 && b <= 4769 || b === 11 || b >= 5030 && b <= 5051 || b === 6;
+function musselFits(x, y, z) {
+  if (!EARTH || x < 0 || z < 0 || x >= WX || z >= WZ || y < 1 || y >= WY || !world.grown(x >> 4, z >> 4)) return false;
+  if (world.at(x, y, z) !== WATER || !isNatural(x, y, z)) return false;
+  for (let d = 0; y + d < WY && world.at(x, y + d, z) === WATER; ) if (++d > 8) return false;
+  return earthSeaAt(x, z) && musselFloor(world.at(x, y - 1, z)) && isNatural(x, y - 1, z);
+}
+function musselRound(grow, spread) {
+  const n = musselList.length, m = Math.min(n, 4096), sc = n / Math.max(1, m);
+  for (let j = 0; j < m; j++) {
+    const i = n > 4096 ? musselList[Math.floor(Math.random() * n)] : musselList[j], b = world.get(i);
+    if (!isMusselBed(b)) continue;
+    const x = i % WX, z = Math.floor(i / WX) % WZ, y = Math.floor(i / (WX * WZ));
+    if (b < MUSSEL_BED + 2 && Math.random() < grow * sc) setBlockGame(x, y, z, b + 1);
+    if (b > MUSSEL_BED && Math.random() < spread * sc) {
+      const r = Math.floor(Math.random() * 75), dx = r % 5 - 2, dz = Math.floor(r / 5) % 5 - 2, dy = Math.floor(r / 25) - 1;
+      if ((dx || dy || dz) && musselFits(x + dx, y + dy, z + dz)) setBlockGame(x + dx, y + dy, z + dz, MUSSEL_BED);
+    }
+  }
+}
+let musselT = 0;
+function musselTick(dt) {
+  if (Net.client || !musselList.length) { musselT = 0; return; }
+  musselT += dt;
+  if (musselT < 1) return;
+  musselT = Math.min(1, musselT - 1);   // (one round a second at most: no catching up after a stall)
+  farmQuiet(() => musselRound(1 / (2 * CLOCK.day), 1 / (4 * CLOCK.day)));
+}
+// SPREAD-IN (land 9 Earthlike worlds): the spots land 10 fills (Q's), filled over the days on untouched natural ground. As a
+// column grows the worker runs Q on it into a list (not saved: made again each time it grows), with the block the column held
+// under each spot as grown. A spot's DAY is the first day k from spreadFrom on with StepHash(x, y, z, k, 7238) >> 16 < 16384 (1 in
+// 4), and for bushes and Milkweed a growing day too: W(k) >= 64 at the spot (the bush maths' W: the season's Ts at day k's first
+// minute). The host checks a column's list as it grows and at each day's turn: a spot whose day has come (its day <= today) is
+// filled (keeping its standing: natural) if it's untouched and natural: the space air (Water for a Mussel Bed) and natural, and
+// the block under it natural and the one land 9 grew. A spot filled is done; one whose day has come but doesn't fit is looked at
+// again at each check (it can only fit again by the game's own changes). Land 10 worlds and Biomes worlds don't spread.
+const spreadCols = new Map();   // column (cz * NCX + cx) -> [x, y, z, id, under, day, ...] (day: the spot's day; -1 not looked for yet; -3 - k looked for up to day k - 1; -2 done)
+const SPREAD_SALT = 7238;
+const spreadPlant = id => id === 3733 || isBushId(id);   // (Milkweed and the bushes wait for a growing day)
+// the first day from `from` to D (whole days) that the spot fills on, or -1 for none yet
+function spreadDay(x, y, z, id, from, D) {
+  const plant = spreadPlant(id);
+  for (let k = Math.max(0, from); k <= D; k++) {
+    if (farmHash(x, y, z, k, SPREAD_SALT) >= 16384) continue;
+    if (!plant || seasonBlend(x, z, 40 * k, 'Ts', bushCells || (bushCells = farmCells())) >= 64) return k;
+  }
+  return -1;
+}
+function spreadFits(x, y, z, id, under) {
+  if (world.at(x, y, z) !== (isMusselBed(id) ? WATER : 0) || !isNatural(x, y, z)) return false;
+  return world.at(x, y - 1, z) === under && isNatural(x, y - 1, z);
+}
+function spreadInstall(cx, cz, q, qu) {
+  if (!q || !qu || !EARTH || LAND !== 9 || Net.client) return;
+  const l = [];
+  for (let j = 0, n = 0; j < q.length; j += 4, n++) l.push(q[j], q[j + 1], q[j + 2], q[j + 3], qu[n], -1);
+  const k = cz * NCX + cx;
+  spreadCols.set(k, l);
+  spreadCheck(k);
+}
+function spreadCheck(k) {
+  const l = spreadCols.get(k);
+  if (!l || Net.client || !weatherCells()) return;
+  const D = clockDay(worldClock);
+  if (spreadFrom === null) spreadFrom = D;
+  for (let j = 0; j < l.length; j += 6) {
+    let d = l[j + 5];
+    if (d === -2) continue;
+    const x = l[j], y = l[j + 1], z = l[j + 2], id = l[j + 3];
+    if (d < 0) {   // (its day not found yet: -1 never looked for, from spreadFrom; -3 - k: looked for up to day k - 1, so from k)
+      const from = d === -1 ? spreadFrom : -3 - d;
+      if (from > D) continue;
+      d = spreadDay(x, y, z, id, from, D);
+      if (d < 0) { l[j + 5] = -3 - (D + 1); continue; }
+      l[j + 5] = d;
+    }
+    if (d > D) continue;   // (the clock was put back)
+    if (spreadFits(x, y, z, id, l[j + 4])) { setBlockGame(x, y, z, id); l[j + 5] = -2; }
+  }
+}
+let spreadRound = null, spreadAt = 0;
+// (testing) SPREADIN lines for the open world's seed and size, as land 9: Q's spots in the 5 x 5 grid and 3 x 3 start columns (the
+// LAND10 lines' columns) with the day each fills from D0 = from to from + days - 1 ('-' for none)
+function earthSpreadTest(name, from, days) {
+  return new Promise((resolve, reject) => {
+    const w = earthWorker(), ncx = WX / 16 | 0, todo = [], out = [];
+    const next = () => { if (todo.length) { const [cx, cz] = todo.shift(); w.postMessage({ kind: 'draw', id: 's', cx, cz, trees: true }); } else { w.terminate(); resolve(out.join('\n')); } };
+    w.onmessage = e => {
+      const m = e.data;
+      if (m.kind === 'error') { w.terminate(); reject(new Error(m.message)); return; }
+      if (m.kind === 'plan') { w.postMessage({ kind: 'spawn' }); return; }
+      if (m.kind === 'spawn') {
+        for (let kz = 0; kz < 5; kz++) for (let kx = 0; kx < 5; kx++) todo.push([(2 * kx + 1) * ncx / 10 | 0, (2 * kz + 1) * ncx / 10 | 0]);
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) todo.push([Math.min(ncx - 1, Math.max(0, (m.x >> 4) + dx)), Math.min(ncx - 1, Math.max(0, (m.z >> 4) + dz))]);
+        next(); return;
+      }
+      const q = m.q || [], s = [];
+      for (let j = 0; j < q.length; j += 4) { const d = spreadDay(q[j], q[j + 1], q[j + 2], q[j + 3], from, from + days - 1); s.push(`${q[j]},${q[j + 1]},${q[j + 2]},${q[j + 3]},${d < 0 ? '-' : d}`); }
+      out.push(`SPREADIN ${name} D0=${from} ${m.cx},${m.cz}: ${s.length ? s.join(' ') : 'none'}`);
+      next();
+    };
+    w.postMessage({ kind: 'plan', seed, size: WX, land: 9, qlist: true, skip: [] });
+  });
+}
+// (tests)
+window.__herds = { bushLook, bushStageOf, bushShown, picked: bushPicked, drawn: bushDrawn, musselList, musselRound, musselFits, earthSeaAt, livingBreak, placeLichen, pickBush, bushTouch, get spreadFrom() { return spreadFrom; }, spreadCols, spreadDay, spreadFits, spreadCheck, earthSpreadTest, get spreadRound() { return spreadRound; } };
 const STAGE_TERRACOTTA = new Set([65, ...COLOUR_TERRACOTTA]);   // (Terracotta: plain and every colour, as in the badlands)
 const isStageStone = b => b === 3 || (b >= STRATA && b < STRATA + STRATA_LAYERS - 1) || !!(BLOCKS[b] && BLOCKS[b].pick) || b === SANDSTONE || STAGE_TERRACOTTA.has(b);
 const LOG_STAGES = NUMBERS.LOG_STAGES, STONE_STAGES = NUMBERS.STONE_STAGES;   // (a log's stages, 8; Stone's for each layer down, 4)
@@ -17671,7 +18182,7 @@ function useFertilizer(i) {
   if (!fertLeft.has(i)) return;
   const n = fertLeft.get(i) - 1;
   if (n > 0) fertLeft.set(i, n);
-  else { const [x, y, z] = fromIdx(i); setBlock(x, y, z, soilId(BLOCKS[world.get(i)].wet, false)); }
+  else { const [x, y, z] = fromIdx(i); setBlockGame(x, y, z, soilId(BLOCKS[world.get(i)].wet, false)); }
 }
 // Growth (Beta 0.1.6.5): crops, grown vines and saplings take the seasonal farming steps (farmLive: a game second a step, a game
 // minute in Earthlike worlds; each a lucky tick by the step's hash, 3 make a stage). They wait out of their season's warmth and,
@@ -17690,7 +18201,7 @@ function tickFarm(dt) {
     const [x, y, z] = fromIdx(i);
     if (EARTH && !world.grown(x >> 4, z >> 4)) { grazed.set(i, 0); continue; }   // (it grows back once its column has grown)
     grazed.delete(i);
-    if (!solid(x, y + 1, z) && !isWater(getBlock(x, y + 1, z))) setBlock(x, y, z, bare === 2 ? 1 : bare + 10);
+    if (!solid(x, y + 1, z) && !isWater(getBlock(x, y + 1, z))) setBlockGame(x, y, z, bare === 2 ? 1 : bare + 10);
   }
   // dry tilled soil with nothing growing on it turns back into Dirt after a while
   for (const i of [...soils]) {
@@ -17699,7 +18210,7 @@ function tickFarm(dt) {
     if (t < FARM.revertTime) { soilIdle.set(i, t); continue; }
     soilIdle.delete(i);
     const [x, y, z] = fromIdx(i);
-    setBlock(x, y, z, 2);
+    setBlockGame(x, y, z, 2);
   }
 }
 // which soil is wet: soil touching water (above or beside it) or rained on lately (Beta 0.1.6.2: see rainSoaked), and soil joined
@@ -17711,7 +18222,7 @@ function updateWetSoil() {
   const wet = farmWetAt(live, Math.floor(worldClock / 60));   // (the same rule the farming steps use)
   for (const i of [...live]) {
     const b = BLOCKS[world.get(i)], want = soilId(wet.has(i), b.fert);
-    if (world.get(i) !== want) { const [x, y, z] = fromIdx(i); setBlock(x, y, z, want); }
+    if (world.get(i) !== want) { const [x, y, z] = fromIdx(i); setBlockGame(x, y, z, want); }
   }
 }
 // a crop's harvest (numbers.json CROPS: each thing, fewest to most), dropped at (x, y, z). A Cantaloupe's is its slices.
@@ -18460,6 +18971,8 @@ function gatherSave() {
     grown: [...grown],                                    // [index, ...] of the blocks saplings grew (natural)
     fert: [...fertLeft],                                   // [[index of fertilized soil, ripe harvests it has left], ...]
     grazed: [...grazed].map(([i, t]) => [i, Math.round(t)]),   // [[index of grass a cow ate, seconds until it grows back], ...]
+    ...(bushPicked.size ? { picked: bushPickedList() } : {}),   // (Beta 0.1.7.1) [index, the day it was picked, index, day, ...]
+    ...(spreadFrom !== null ? { spreadFrom } : {}),   // (Beta 0.1.7.1) the first day a 0.1.7.1 or later game ran this world
   };
 }
 async function saveWorld() {
@@ -18513,6 +19026,7 @@ function applySave(s) {
   for (const i of s.grown || []) if (edits.has(i)) grown.add(i);
   for (const [i, n] of s.fert || []) if (BLOCKS[world.get(i)] && BLOCKS[world.get(i)].fert) fertLeft.set(i, Math.max(1, n | 0));
   for (const [i, left] of s.grazed || []) if (grazedBare(world.get(i))) grazed.set(i, Math.max(0, +left || 0));
+  bushPickedLoad(s.picked); spreadFrom = Number.isInteger(s.spreadFrom) ? s.spreadFrom : null;   // (Beta 0.1.7.1)
   applyPlayerSave(s);
   farmLoad(s.farmMinutes);   // (after the clock: Earthlike columns grown already catch up from their minute)
 }
@@ -18794,7 +19308,7 @@ addEventListener('pagehide', () => autoSave());
       friends.set(conn.peer, { conn, name, hue, seen: performance.now() });
       setOther(conn.peer, { name, hue, x: player.x + 1, y: player.y, z: player.z, yaw: 0 });
       const save = gatherSave();
-      conn.send({ t: 'welcome', id: conn.peer, idxs: save.idxs, ...(save.i8 ? { i8: true } : {}), [save.wide ? 'idw' : 'ids']: save.ids, pieces: save.pieces, ...(WINTER ? { wxmarks: wxMarkList() } : {}), ...(save.pg ? { pg: save.pg } : {}), time: timeOfDay, clock: worldClock, x: player.x + 1, y: player.y, z: player.z, yaw: player.yaw });
+      conn.send({ t: 'welcome', id: conn.peer, idxs: save.idxs, ...(save.i8 ? { i8: true } : {}), [save.wide ? 'idw' : 'ids']: save.ids, pieces: save.pieces, ...(WINTER ? { wxmarks: wxMarkList() } : {}), ...(bushPicked.size ? { picked: bushPickedList() } : {}), ...(save.pg ? { pg: save.pg } : {}), time: timeOfDay, clock: worldClock, x: player.x + 1, y: player.y, z: player.z, yaw: player.yaw });
       // everyone's skins: yours, and the other friends' here already
       if (PlayerSkin.url) conn.send(skinMsg('host', PlayerSkin.url));
       for (const [id, s] of skins) if (id !== conn.peer && friends.has(id)) conn.send(skinMsg(id, s));
@@ -18823,6 +19337,12 @@ addEventListener('pagehide', () => autoSave());
         const ate = m && (MOB_TYPES[m.type].cow ? id === GRAIN && feed(m) : isAnimal(m) && ANIMAL_FOOD[m.type].has(id) && feedAnimal(m));
         if (!ate) conn.send({ t: 'give', id });
       }
+    } else if (d.t === 'pick') {   // (Beta 0.1.7.1) a friend picked a bush: on the list (unless it's there already), and to everyone
+      if (!Number.isInteger(d.i) || d.i < 0 || d.i >= world.length) return;
+      flush();
+      if (!bushPicked.has(d.i)) bushPickedSet(d.i, clockDay(worldClock));
+      const msg = { t: 'picked', i: d.i, d: bushPicked.get(d.i) };
+      for (const o of friends.values()) if (o.conn.open) o.conn.send(msg);
     } else if (d.t === 'wxmark') {   // (Beta 0.1.7.0) a friend's winter mark: kept here, and passed on to everyone else
       if (!WINTER || ![d.i, d.k, d.M].every(Number.isInteger)) return;
       flush();
@@ -18942,6 +19462,7 @@ addEventListener('pagehide', () => autoSave());
       Object.assign(player, { x: d.x, y: d.y, z: d.z, yaw: d.yaw || 0, vx: 0, vy: 0, vz: 0 });
       timeOfDay = d.time; if (isFinite(d.clock)) worldClock = d.clock;
       if (WINTER) { wxLoadMarks(d.wxmarks); wxWelcomed = true; }   // (Beta 0.1.7.0: the marks as they stand; the host's next ones after them)
+      bushPickedLoad(d.picked);   // (Beta 0.1.7.1: the bushes picked)
       if (EARTH) Earth.joined(() => { worldLoaded = true; refreshUI(); }); else worldLoaded = true;   // (Earthlike: once the land round you has grown)
       if (PlayerSkin.url) hostConn.send(skinMsg(null, PlayerSkin.url));   // your skin, for everyone here
       refreshUI();
@@ -19012,6 +19533,8 @@ addEventListener('pagehide', () => autoSave());
       if (isFinite(d.vx) && isFinite(d.vz)) knockPlayer(Math.max(-8, Math.min(8, +d.vx)), Math.max(-8, Math.min(8, +d.vz)));
     } else if (d.t === 'splat') {
       if ([d.x, d.y, d.z].every(v => isFinite(v))) splatAt(+d.x, +d.y, +d.z);
+    } else if (d.t === 'picked') {   // (Beta 0.1.7.1) a bush picked, here or by anyone
+      if (Number.isInteger(d.i) && Number.isInteger(d.d) && d.i >= 0 && d.i < world.length) bushPickedSet(d.i, d.d);
     } else if (d.t === 'wxmark' && wxWelcomed) {   // (Beta 0.1.7.0) a winter mark (see Winter), after the welcome
       if (WINTER && [d.i, d.k, d.M].every(Number.isInteger)) wxAddMark(d.i, d.k, d.M, false);
     }
@@ -19049,6 +19572,12 @@ addEventListener('pagehide', () => autoSave());
       const msg = { t: 'wxmark', i, k, M };
       if (Net.hosting) { for (const f of friends.values()) if (f.conn.open) f.conn.send(msg); }
       else if (hostConn && hostConn.open) hostConn.send(msg);
+    },
+    // (Beta 0.1.7.1) a bush picked here: a friend's goes to the host (which puts it on the list and tells everyone), the host's to everyone
+    pick(i, d) {
+      flush();
+      if (Net.hosting) { const msg = { t: 'picked', i, d }; for (const f of friends.values()) if (f.conn.open) f.conn.send(msg); }
+      else if (hostConn && hostConn.open) hostConn.send({ t: 'pick', i });
     },
     hitMob(m) { if (hostConn && hostConn.open) hostConn.send({ t: 'hit', k: m.k }); },
     // (host) a Snowball ended here: everyone sees the puff
@@ -19191,7 +19720,7 @@ document.getElementById('game-version').textContent = GAME_VERSION;
   // code's full license texts (the same text as the website's credits.html, and the desktop version's) ----
   {
     // (Beta 0.1.7.0) the credits (made by mk-credits.py from one source, the same text as the website's credits.html)
-    const CREDITS = [["h", "DIRECTOR AND INVESTOR"], ["p", "DannyMashX"], ["h", "ORIGINAL ART"], ["p", "DannyMashX"], ["h", "PROGRAMMING, MORE ART AND SOUNDS"], ["p", "Claude, an AI by Anthropic"], ["h", "IDEAS FROM OTHER GAMES"], ["p", "CubeLand takes ideas from these, but none of their art, sounds or names."], ["li", "Minecraft (Mojang Studios): the block game CubeLand grew from, including grass coloured by its biome, crops that grow at random moments, an armor bar that shows only when you wear armor, Zombies and Skeletons, the stonecutter behind our Cutter, the bundle behind our Linen Bag, and the classic block-game style of our sounds."], ["li", "The Plastic texture pack for Minecraft: Legacy Console Edition: the moulded-toy feel of CubeLand's pictures."], ["li", "TerraFirmaCraft (a Minecraft mod) and Vintage Story (Anuko): the grounded, true-to-life feel of Earthlike worlds: rocks and soils that fit their place, a real climate, seasonal farming, and Rocks for your first tools."], ["li", "Immersive Weathering (a Minecraft mod): a world that ages, with burnt land after fires and other weathering."], ["li", "Terraria (Re-Logic): blood moons and solar eclipses as times when monsters come out."], ["li", "And the real Earth: its plates, climate, seasons, moon and eclipses."], ["h", "NO CODE FROM THEM"], ["p", "No code from any of the games, mods or packs that inspired CubeLand was used. CubeLand's code was written for CubeLand. The only outside code is the open-source software listed below, used under its licenses."], ["h", "BUILT WITH (open-source software; full license texts ship with the game)"], ["s", "Desktop edition:"], ["li", "Godot Engine: MIT License. Copyright (c) 2014-present Godot Engine contributors; (c) 2007-2014 Juan Linietsky, Ariel Manzur. Plus the third-party parts Godot includes (listed from the engine itself)."], ["li", ".NET: MIT License. Copyright (c) .NET Foundation and Contributors."], ["li", "WebRTC plugin for Godot (webrtc-native): MIT License. Copyright (c) 2018 Godot Engine. It includes:"], ["li2", "libdatachannel and libjuice (Paul-Louis Ageneau): Mozilla Public License 2.0"], ["li2", "libsrtp (Cisco Systems): BSD 3-Clause"], ["li2", "Mbed TLS (the Mbed TLS Contributors): Apache License 2.0"], ["li2", "plog (Sergey Podobry): MIT License"], ["li2", "usrsctp (Randall Stewart and Michael Tuexen): BSD 3-Clause"], ["s", "Web edition:"], ["li", "three.js r128: MIT License. Copyright (c) 2010-2021 three.js authors."], ["li", "PeerJS 1.5.4: MIT License. Copyright (c) 2015 Michelle Bu and Eric Zhang. It includes:"], ["li2", "webrtc-adapter (the WebRTC project authors and the adapter.js project authors): BSD 3-Clause"], ["li2", "sdp (Philipp Hancke): MIT License"], ["li2", "EventEmitter3 (Arnout Kazemier): MIT License"], ["li2", "js-binarypack (Eric Zhang): MIT License"], ["p", "Services: GitHub Pages and GitHub Releases (where the game lives), the PeerJS server (helps friends find each other), Metered (multiplayer relay)."], ["h", "THANK YOU"], ["p", "Thank you for playing CubeLand!"], ["p", "CubeLand is not affiliated with Mojang Studios, Microsoft, Anuko, Re-Logic or the makers of the mods and packs named here. Their names belong to their owners."]];
+    const CREDITS = [["h", "DIRECTOR AND INVESTOR"], ["p", "DannyMashX"], ["h", "ORIGINAL ART"], ["p", "DannyMashX"], ["h", "PROGRAMMING, MORE ART AND SOUNDS"], ["p", "Claude, an AI by Anthropic"], ["h", "IDEAS FROM OTHER GAMES"], ["p", "CubeLand takes ideas from these, but none of their art, sounds or names."], ["li", "Minecraft (Mojang Studios): the block game CubeLand grew from, including grass coloured by its biome, crops that grow at random moments, an armor bar that shows only when you wear armor, Zombies and Skeletons, the stonecutter behind our Cutter, the bundle behind our Linen Bag, and the classic block-game style of our sounds."], ["li", "The Plastic texture pack for Minecraft: Legacy Console Edition: the moulded-toy feel of CubeLand's pictures."], ["li", "TerraFirmaCraft (a Minecraft mod) and Vintage Story (Anuko): the grounded, true-to-life feel of Earthlike worlds: rocks and soils that fit their place, a real climate, seasonal farming, wild berries that ripen with the seasons, and Rocks for your first tools."], ["li", "Immersive Weathering (a Minecraft mod): a world that ages, with burnt land after fires and other weathering."], ["li", "Terraria (Re-Logic): blood moons and solar eclipses as times when monsters come out."], ["li", "And the real Earth: its plates, climate, seasons, moon and eclipses."], ["h", "NO CODE FROM THEM"], ["p", "No code from any of the games, mods or packs that inspired CubeLand was used. CubeLand's code was written for CubeLand. The only outside code is the open-source software listed below, used under its licenses."], ["h", "BUILT WITH (open-source software; full license texts ship with the game)"], ["s", "Desktop edition:"], ["li", "Godot Engine: MIT License. Copyright (c) 2014-present Godot Engine contributors; (c) 2007-2014 Juan Linietsky, Ariel Manzur. Plus the third-party parts Godot includes (listed from the engine itself)."], ["li", ".NET: MIT License. Copyright (c) .NET Foundation and Contributors."], ["li", "WebRTC plugin for Godot (webrtc-native): MIT License. Copyright (c) 2018 Godot Engine. It includes:"], ["li2", "libdatachannel and libjuice (Paul-Louis Ageneau): Mozilla Public License 2.0"], ["li2", "libsrtp (Cisco Systems): BSD 3-Clause"], ["li2", "Mbed TLS (the Mbed TLS Contributors): Apache License 2.0"], ["li2", "plog (Sergey Podobry): MIT License"], ["li2", "usrsctp (Randall Stewart and Michael Tuexen): BSD 3-Clause"], ["s", "Web edition:"], ["li", "three.js r128: MIT License. Copyright (c) 2010-2021 three.js authors."], ["li", "PeerJS 1.5.4: MIT License. Copyright (c) 2015 Michelle Bu and Eric Zhang. It includes:"], ["li2", "webrtc-adapter (the WebRTC project authors and the adapter.js project authors): BSD 3-Clause"], ["li2", "sdp (Philipp Hancke): MIT License"], ["li2", "EventEmitter3 (Arnout Kazemier): MIT License"], ["li2", "js-binarypack (Eric Zhang): MIT License"], ["p", "Services: GitHub Pages and GitHub Releases (where the game lives), the PeerJS server (helps friends find each other), Metered (multiplayer relay)."], ["h", "THANK YOU"], ["p", "Thank you for playing CubeLand!"], ["p", "CubeLand is not affiliated with Mojang Studios, Microsoft, Anuko, Re-Logic or the makers of the mods and packs named here. Their names belong to their owners."]];
     const LICENSE_TEXTS = [["three.js r128", "The MIT License\n\nCopyright \u00a9 2010-2021 three.js authors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["PeerJS 1.5.4", "Copyright (c) 2015 Michelle Bu and Eric Zhang, http://peerjs.com\n\n(The MIT License)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["webrtc-adapter (in PeerJS)", "Copyright (c) 2014, The WebRTC project authors. All rights reserved.\nCopyright (c) 2018, The adapter.js project authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n\n  * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.\n\n  * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.\n\n  * Neither the name of Google nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."], ["sdp (in PeerJS)", "Copyright (c) 2017 Philipp Hancke\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["EventEmitter3 (in PeerJS)", "The MIT License (MIT)\n\nCopyright (c) 2014 Arnout Kazemier\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."], ["js-binarypack (in PeerJS)", "Copyright (c) 2012 Eric Zhang, http://binaryjs.com\n\n(The MIT License)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."]];
     const cp = document.getElementById('credits'), body = document.getElementById('credits-text'), lic = document.getElementById('credits-licenses');
     cp.addEventListener('click', e => e.stopPropagation());
@@ -19399,6 +19928,9 @@ function earthPack(col, ncy, transp, lut) {
 }
 // (Beta 0.1.5.5) the ground plants (P) in Earthlike land (the desktop version's EarthCol.PlantsOn)
 const EARTH_PLANTS_READY = true;
+// (Beta 0.1.8.0) a whole solid block you can't see through: lichen grows on it (Q2's ground, and placing lichen); the desktop
+// version's EarthCol.LichenGround. (A function, so the worker's source can use it before the game's own lists are made)
+function lichenGroundId(b) { const d = BLOCKS[b]; return b > 0 && !!d && !d.shape && !d.transparent && !d.liquid && !d.noCollide && !d.item && !d.leaves && !d.layers && b !== 387; }
 let earthWorkerUrl = null;
 function earthWorkerSource() {
   const keys = {}, lying = {};
@@ -19414,7 +19946,8 @@ function earthWorkerSource() {
   const rows = (WORLDGEN.WILD_CROPS || []).filter(r => r.earthBiomes || r.earthNear).map(r => ({ crop: r.crop, seed: r.seed, chance: r.chance, tries: r.tries, spread: r.spread, within: r.within || 12,
     biomes: r.earthNear ? null : eb(r.earthBiomes), near: r.earthNear ? eb(r.earthNear) : null, ripe: CROP_STAGES[r.crop][CROP_RIPE], top: r.crop === 'corn' ? CORN_TOP[CROP_RIPE] : 0, corn: r.crop === 'corn' }));
   const DB = WORLDGEN.DEAD_BUSHES;
-  const wild = { plants: EARTH_PLANTS_READY, rows, melonRow: rows.findIndex(r => r.crop === 'cantaloupe'), melon: keyOr('cantaloupe', 0),
+  const lichen = Object.keys(BLOCKS).map(Number).filter(lichenGroundId);   // (Beta 0.1.8.0: Q2's ground)
+  const wild = { plants: EARTH_PLANTS_READY, lichen, rows, melonRow: rows.findIndex(r => r.crop === 'cantaloupe'), melon: keyOr('cantaloupe', 0),
     bush: DB && DB.earthBiomes ? { seed: DB.seed, chance: DB.chance, biomes: eb(DB.earthBiomes), ground: (DB.earthGround || []).map(idOf), id: keyOr('dead_bush', 0) } : null };
   return [
     document.getElementById('earth-src').textContent,
@@ -19451,7 +19984,7 @@ function earthWorkerSource() {
     '      const t0 = performance.now();',
     '      seed = m.seed; WX = WZ = m.size; LAND = m.land === undefined ? 9 : m.land;   // (land: 9; tests may ask another)',
     '      P = m.from ? EarthPlan(m.seed, m.size, m.room || 0, m.from) : EarthPlan(m.seed, m.size, m.room || 0);   // (from: a copy of another Worker\'s)',
-    '      WY = 2 * P.Room; TRANSP = new Set(m.transp || []);',
+    '      WY = 2 * P.Room; TRANSP = new Set(m.transp || []); P.SetLand(LAND); P.SetQList(!!m.qlist);   // (Beta 0.1.8.0: land 10 has Q; qlist, testing: land 9 lists Q\'s spots)',
     '      const t1 = performance.now(), stairs = P.FindStairs(new Set(m.skip || []));   // (Beta 0.1.5.5: the staircases, never near the chunks in skip)',
     '      P.SetStairs(stairs);',
     '      postMessage({ kind: "plan", ms: Math.round(t1 - t0), stairMs: Math.round(performance.now() - t1), room: P.Room, planHash: P.PlanHash >>> 0, stairs, biome: P.Biome.slice(), cell: P.Cell, n: P.N, wx: earthWeatherCells(P, m.size, ' + NUMBERS.WEATHER.cell + '), cg: earthCloudCells(P, m.size, ' + NUMBERS.WEATHER.cell + ', ' + JSON.stringify(NUMBERS.CLOUDS.lift) + '), wind: { n: P.N, cell: P.Cell, a: [P.WX, P.WZ, P.MX, P.MZ].map(a => Float64Array.from(a)) }, ...(m.share ? { from: P.__export() } : {}) });',
@@ -19460,7 +19993,7 @@ function earthWorkerSource() {
     '      const [x, z] = earthSpawn(P); postMessage({ kind: "spawn", x, z });',
     '    } else if (m.kind === "draw") {',
     '      const t0 = performance.now(), col = P.Draw(m.cx, m.cz, m.trees !== false);',
-    '      postMessage({ kind: "draw", id: m.id, cx: m.cx, cz: m.cz, col, ms: performance.now() - t0 }, [col.buffer]);',
+    '      postMessage({ kind: "draw", id: m.id, cx: m.cx, cz: m.cz, col, q: P.QSpots.slice(), ms: performance.now() - t0 }, [col.buffer]);',
     '    } else if (m.kind === "dry") {   // (Beta 0.1.5.5: spots for the staircase events, see earthDryGround)',
     '      postMessage({ kind: "dry", spots: P.DrySpots() });',
     '    } else if (m.kind === "elsewhere") {   // (Beta 0.1.5.5: a staircase stood up again elsewhere, see earthStairElsewhere)',
@@ -19471,6 +20004,7 @@ function earthWorkerSource() {
     '      if (!LUT) LUT = new Int32Array(1 << 16).fill(-1);',
     '      for (let k = 0; k < col.length; k++) if (col[k] < 0 || col[k] >= LUT.length) throw new Error("block id " + col[k] + " is past the packing table");',
     '      const g = earthPack(col, WY >> 4, TRANSP, LUT), t = g.transfer; delete g.transfer;',
+    '      if (P.QSpots.length) { g.q = P.QSpots.slice(); g.qu = P.QUnder.slice(); }   // (Beta 0.1.7.1: a land 9 world\'s spots to spread into)',
     '      postMessage(Object.assign(g, { kind: "col", cx: m.cx, cz: m.cz, ms: performance.now() - t0 }), t);',
     '    }',
     '  } catch (err) { postMessage({ kind: "error", id: m.id, message: String(err && err.stack || err) }); }',
@@ -19488,10 +20022,10 @@ function earthSeedFrom(text) {
   if (/^-?\d+$/.test(text)) return parseInt(text, 10) | 0;
   let h = 0; for (const c of text) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return h;
 }
-function earthColTest(seedText, size, trees = true, land = 9, off = 0) {   // (off, testing: 1 no staircases, 2 no wild crops)
+function earthColTest(seedText, size, trees = true, land = 9, off = 0, qlist = false) {   // (off, testing: 1 no staircases, 2 no wild crops; qlist: land 9 lists Q's spots)
   return new Promise((resolve, reject) => {
     const w = earthWorker(), ncx = size / 16 | 0, todo = [];
-    let h = 2166136261, hs = 2166136261, plan = null, start = null, ms = 0, n = 0; const rc = new Array(25).fill(0), life = new Map();
+    let h = 2166136261, hs = 2166136261, plan = null, start = null, ms = 0, n = 0; const rc = new Array(25).fill(0), life = new Map(), qlines = [], qcount = new Map();
     // (Beta 0.1.5.5) LIFECOUNT: every log (standing or lying), Burnt Log, Earthlike plant, flower, crop, Cantaloupe and Dead Bush in all 34 columns
     const alive = b => isLogBlock(b) || b >= 3994 && b <= 3996 || b >= 3940 && b <= 3961 || b >= 194 && b <= 198 || b >= 3700 && b <= 3723;
     const next = () => { const t = todo.shift(); w.postMessage({ kind: 'draw', id: t[2], cx: t[0], cz: t[1], trees }); };
@@ -19507,7 +20041,9 @@ function earthColTest(seedText, size, trees = true, land = 9, off = 0) {   // (o
         next(); return;
       }
       ms += m.ms; n++;
-      const col = m.col;
+      const col = m.col, q = m.q || [], qs = [];
+      for (let k = 0; k < q.length; k += 4) { qs.push(q[k] + ',' + q[k + 1] + ',' + q[k + 2] + ',' + q[k + 3]); qcount.set(q[k + 3], (qcount.get(q[k + 3]) || 0) + 1); }
+      if (land >= 10 || qlist) qlines.push(`LAND10 ${m.cx},${m.cz}: ${qs.length ? qs.join(' ') : 'none'}`);
       for (let k = 0; k < col.length; k++) { const b = col[k]; if (b && alive(b)) life.set(b, (life.get(b) || 0) + 1); }
       if (m.id === 'c') for (let k = 0; k < col.length; k++) { h = Math.imul(h ^ col[k], 16777619) >>> 0; if (col[k] >= 3891 && col[k] <= 3915) rc[col[k] - 3891]++; }
       else for (let k = 0; k < col.length; k++) hs = Math.imul(hs ^ col[k], 16777619) >>> 0;
@@ -19515,9 +20051,10 @@ function earthColTest(seedText, size, trees = true, land = 9, off = 0) {   // (o
       w.terminate();
       const hx = v => (v >>> 0).toString(16).padStart(8, '0');
       resolve(`${seedText} ${size} ${trees ? 'trees' : 'notrees'}${off ? ' off' + off : ''} land ${land}: COLHASH ${hx(h)} SPAWNHASH ${hx(hs)} start ${start} PLANHASH ${hx(plan.planHash)} (plan ${plan.ms} ms, ${(ms / n).toFixed(1)} ms a column) RIVERCOUNT ${rc.map((c, k) => c ? (3891 + k) + ':' + c : '').filter(Boolean).join(' ') || 'none'}` +
-        ` STAIRS ${plan.stairs.map(s => s ? s.join(',') : 'none').join(' ')} (${plan.stairMs} ms) LIFECOUNT ${[...life].sort((a, b) => a[0] - b[0]).map(([b, c]) => b + ':' + c).join(' ') || 'none'}`);
+        ` STAIRS ${plan.stairs.map(s => s ? s.join(',') : 'none').join(' ')} (${plan.stairMs} ms) LIFECOUNT ${[...life].sort((a, b) => a[0] - b[0]).map(([b, c]) => b + ':' + c).join(' ') || 'none'}`
+        + (qlines.length ? `\nQCOUNT ${[...qcount].sort((a, b) => a[0] - b[0]).map(([b, c]) => b + ':' + c).join(' ')}\n${qlines.join('\n')}` : ''));
     };
-    w.postMessage({ kind: 'plan', seed: earthSeedFrom(seedText), size, land, skip: [] });
+    w.postMessage({ kind: 'plan', seed: earthSeedFrom(seedText), size, land, qlist, skip: [] });
   });
 }
 
@@ -19553,7 +20090,7 @@ const Earth = (() => {
   function start() {
     if (started) return started;
     const transp = Object.keys(BLOCKS).map(Number).filter(b => BLOCKS[b].transparent);
-    const base = { kind: 'plan', seed, size: WX, land: LAND, room: EARTH_ROOM, transp, skip: Worlds.current.os === 1 && Array.isArray(Worlds.current.osSkip) ? Worlds.current.osSkip : [] };
+    const base = { kind: 'plan', seed, size: WX, land: LAND, qlist: LAND === 9, room: EARTH_ROOM, transp, skip: Worlds.current.os === 1 && Array.isArray(Worlds.current.osSkip) ? Worlds.current.osSkip : [] };
     return started = new Promise((resolve, reject) => {
       let left = N;
       for (let n = 0; n < N; n++) {
@@ -19619,6 +20156,8 @@ const Earth = (() => {
       }
     }
     farmInstall(cx, cz);   // (Beta 0.1.6.5: its crops catch up on the time away, before its chunks are built)
+    herdsInstall(cx, cz);   // (Beta 0.1.7.1: its Mussel Beds, for the host's ticks)
+    spreadInstall(cx, cz, m.q, m.qu);   // (Beta 0.1.7.1: a land 9 world: land 10's spots, filled as their days come)
     const top = chunkTopAt(cx, cz);
     for (let cy = 0; cy < NCY; cy++) { const ck = chunkKey(cx, cy, cz); if (cy * CS >= top) setChunkBuilt(ck); else dirty.add(ck); }   // (above its top: empty sky)
     for (const [dx, dz] of SIDES) {
@@ -19662,6 +20201,8 @@ const Earth = (() => {
   // come back), and its blocks (its changes stay in edits)
   function release(cx, cz) {
     farmRelease(cx, cz);   // (Beta 0.1.6.5: its crops wait, from the last minute they were stepped)
+    herdsRelease(cx, cz);   // (Beta 0.1.7.1)
+    spreadCols.delete(cz * NCX + cx);
     for (let cy = 0; cy < NCY; cy++) { const ck = chunkKey(cx, cy, cz); if (chunkPartsAt(ck)) groupsDirty.add(groupOf(ck)); rebuildSoon.delete(ck); }
     world.release(cx, cz); grownCols.delete(cz * NCX + cx); if (WINTER) wxColumnChanged(cx, cz);
   }
@@ -19804,9 +20345,10 @@ function frame(now) {
   else { player.vx = player.vy = player.vz = 0; }
   if (worldLoaded && (locked || invOpen)) unsaved = true;      // playing = something may have changed since the last save
   if (worldLoaded && settings.autosave && performance.now() - lastSave > 30000) saveWorld();   // auto save every 30 seconds
-  if (worldLoaded && (locked || invOpen || Net.hosting)) { tickDrying(dt); tickFurnaces(dt); tickTorches(dt); tickFarm(dt); }   // (not while paused)
+  if (worldLoaded && (locked || invOpen || Net.hosting)) { tickDrying(dt); tickFurnaces(dt); tickTorches(dt); tickFarm(dt); musselTick(dt); }   // (not while paused)
   if (worldLoaded) { tickEverSparks(dt); spinSaw(dt); tickDoorSwings(dt); slideRivers(dt); seasonTick(); }
   if (WINTER && worldLoaded) { wxPump(); tickIcicleFalls(dt); }   // (Beta 0.1.7.0: see Winter)
+  if (worldLoaded) herdsPump();   // (Beta 0.1.7.1: a new day, the bushes drawn again where they changed)
   pumpRebuildSoon();
   if (EARTH) Earth.tick(dt);   // (Earthlike: the land round the players)
   if (EARTH && worldLoaded) farmCatchPump();   // (and the crops of land just grown again catching up, a few milliseconds a frame)
@@ -19828,7 +20370,8 @@ function frame(now) {
   // swimming: in water when your legs or waist are under the surface
   const swimming = !player.fly && (waterAt(player.x, player.y + 0.2, player.z) || waterAt(player.x, player.y + 0.9, player.z));
   const windF = worldLoaded ? weatherYouStep(dt, fx * cos - fz * sin, -fx * sin - fz * cos, player.fly) : 1;   // (Beta 0.1.6.2: see What the weather does)
-  const speed = player.fly ? 11 : (keys.ShiftLeft || keys.ShiftRight ? 6.2 : 4.3) * (swimming ? 0.55 : 1) * windF;
+  const bushF = worldLoaded ? bushTouch(dt, player.fly) : 1;   // (Beta 0.1.7.1: see Berries, lichen and mussels)
+  const speed = player.fly ? 11 : (keys.ShiftLeft || keys.ShiftRight ? 6.2 : 4.3) * (swimming ? 0.55 : 1) * windF * bushF;
   let tx = (fx * cos - fz * sin) * speed;
   let tz = (-fx * sin - fz * cos) * speed;
   // (Beta 0.1.5.4) a river carries you: its current is added to where you're heading. It's the water at your waist, or if your
@@ -20003,7 +20546,11 @@ if (/[?&]datacheck\b/.test(location.search)) {
   }
   HOTBAR[act] = keep;
   table('numbers', { STACK_MAX, SMELT_TIME, BURN_TIMES, FARM, CROPS: CROP, SAPLING, DURABILITY, ARMOR_DURABILITY, ARMOR_SHARE, PICK_TIER, STRATA_PICKAXE, PICK_STAGES,
-    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS, SEASONLOOK, FARMSEASON, SNOW: WSN, ICE: WIC });
+    AXE_STAGES: axeStages, LOG_STAGES, STONE_STAGES, HEARTS, CLOCK, WEATHER, SKYEVENTS: SKYEV, CLOUDS, SEASONLOOK, FARMSEASON, SNOW: WSN, ICE: WIC, HIDDEN_STEPS });
+  // (Beta 0.1.8.0) the steps still to come: each a step's name, and one some blocks.json row has
+  const hs = D.numbers && D.numbers.HIDDEN_STEPS;
+  if (!Array.isArray(hs) || hs.some(t => !STEP_NAMES.includes(t))) out.numbers.push(`HIDDEN_STEPS: each one of ${STEP_NAMES.join(', ')} (file ${JSON.stringify(hs)})`);
+  else for (const t of hs) if (!Object.values(BLOCKS).some(b => b && b.step === t)) out.numbers.push(`HIDDEN_STEPS: ${t} is a step no blocks.json row has`);
   // smelting: the fuel and the smelts by key, in the Kiln's and Foundry's order (the deep layers' smelts, tall: true, are
   // in SMELTS only while tall worlds are on, so they're also checked on their own against the strata)
   const S = D.smelting, key = id => blockKey(id) || `(no block ${id})`, sd = [];
@@ -20140,7 +20687,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
     'tool', 'material', 'damage', 'pick', 'layer', 'level', 'front', 'facing', 'lit', 'wall', 'wi', 'count', 'burn', 'axis', 'layers', 'soil', 'wet', 'fert',
     'stage', 'dye', 'armor', 'pack', 'belt', 'tools', 'piece', 'form', 'of', 'snowed', 'inner', 'needs', 'shovel', 'leaves', 'sound', 'inventory', 'look', 'log', 'fruit', 'hinge', 'open', 'half', 'grows', 'sand', 'sapling',
     'crop', 'top', 'plants', 'returns', 'bag', 'full', 'earthlike', 'falls', 'tint', 'water', 'flow', 'pace', 'in', 'stack', 'live', 'frames',
-    'season', 'straw', 'bloom', 'litter'];
+    'season', 'straw', 'bloom', 'litter', 'living', 'face', 'kind', 'step'];
   const blockAsData = id => {
     const b = BLOCKS[id]; if (!b) return undefined;
     return Object.fromEntries(Object.entries(b).map(([f, v]) => f === 't' ? ['pictures', v.map(t => TILE_NAMES[t])] : f === 'icon' || f === 'full' ? [f, TILE_NAMES[v]] : f === 'frames' ? [f, v.map(t => TILE_NAMES[t])]
@@ -20150,7 +20697,7 @@ if (/[?&]datacheck\b/.test(location.search)) {
   // (in the order the game loads them, which is the file's order: a row can only name blocks loaded before it or with it)
   // (FORMS' rows each make 7 items: they're checked as those items, see formRows)
   const BLOCK_TABLES = ['BASE', 'KILN', 'TORCHES', 'WATER', 'LYING_LOGS', 'SNOW', 'TOOLS', 'DEEP_STONE', 'SOILS', 'GRAIN', 'COLOURS', 'METALS', 'DEEP_ORES', 'FOUNDRY',
-    'GEAR', 'FLOWERS', 'WOODS', 'CROPS', 'FENCES', 'DOORS', 'SNOWY', 'FORMS', ...EARTH_TABLES, 'EARTH_DOORS', 'EARTH_FORMS'];
+    'GEAR', 'FLOWERS', 'WOODS', 'CROPS', 'FENCES', 'DOORS', 'SNOWY', 'FORMS', ...EARTH_TABLES, 'EARTH_DOORS', 'EARTH_FORMS', 'HERDS'];
   if (!BL) bd.push('blocks: not in textures.js');
   else {
     const made = { DOORS: () => doorRows(BL.DOORS || []), SNOWY: () => snowyRows(BL.SNOWY || []), FORMS: () => formRows(BL.FORMS || []),
@@ -20195,7 +20742,20 @@ if (/[?&]datacheck\b/.test(location.search)) {
             || r.id !== RIVER_WATER + 8 * r.pace + r.flow || r.liquid !== true || r.level !== 0)) bd.push(`${at}: flow (0-8) and pace (0-2) are river water's, in RIVER_WATER, at ${RIVER_WATER} + 8 x pace + flow, liquid and level 0`);
         if (r.in !== undefined && (table !== 'EARTH_ROCKS' || typeof r.in !== 'string' || !/^[a-z0-9_]+$/.test(r.in))) bd.push(`${at}: in (the rock an ore is in, a key word: a-z, 0-9 and _) is only for EARTH_ROCKS`);
         if (r.top !== undefined && (r.top !== true || !['CROPS', 'EARTH_PLANTS'].includes(table) || table === 'EARTH_PLANTS' && r.shape !== 'plant')) bd.push(`${at}: top is true, on a crop or an EARTH_PLANTS plant`);
-        if (r.water !== undefined && (r.water !== true || table !== 'EARTH_PLANTS' || r.shape !== 'plant')) bd.push(`${at}: water is true, on an EARTH_PLANTS plant`);
+        if (r.water !== undefined && (r.water !== true || !(table === 'EARTH_PLANTS' && r.shape === 'plant' || table === 'HERDS' && !r.top && (r.shape === 'plant' || r.living === 'mussel'))))
+          bd.push(`${at}: water is true, on an EARTH_PLANTS plant, or a HERDS plant or Mussel Bed`);
+        // (Beta 0.1.8.0, HERDS) the living blocks at their numbers, kinds and faces only where they belong, steps by name; stage
+        // only on crops and living blocks (the same rules as the desktop version's)
+        const face = r.face === undefined ? 0 : r.face, inRange = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+        if (r.stage !== undefined && !['GRAIN', 'CROPS'].includes(table) && r.living === undefined) bd.push(`${at}: stage is only for GRAIN, CROPS and living blocks`);
+        if ((r.living !== undefined || r.kind !== undefined || r.step !== undefined || face !== 0 || r.shape === 'lichen') && table !== 'HERDS') bd.push(`${at}: living, kind, face, step and the lichen shape are only for HERDS`);
+        if (r.living !== undefined && !['bush', 'lichen', 'mussel'].includes(r.living)) bd.push(`${at}: living is bush, lichen or mussel, not ${JSON.stringify(r.living)}`);
+        if (r.living === 'lichen' && (!inRange(face, 0, 5) || !inRange(r.stage, 0, 3) || r.id !== LICHEN + face * 4 + r.stage || r.shape !== 'lichen')) bd.push(`${at}: Lichen is ${LICHEN} + face (0-5) x 4 + stage (0-3), shape lichen`);
+        if ((r.living === 'lichen') !== (r.shape === 'lichen') || r.living !== 'lichen' && face !== 0) bd.push(`${at}: the lichen shape and face are lichen's`);
+        if (r.living === 'bush' && (!BUSH_KINDS.includes(r.kind) || !inRange(r.stage, 0, 3) || r.id !== BUSH + BUSH_KINDS.indexOf(r.kind) * 4 + r.stage)) bd.push(`${at}: a bush is ${BUSH} + its kind (${BUSH_KINDS.join(', ')}) x 4 + stage (0-3)`);
+        if (r.living === 'mussel' && (!inRange(r.stage, 0, 2) || r.id !== MUSSEL_BED + r.stage || r.shape !== 'flat' || r.water !== true)) bd.push(`${at}: a Mussel Bed is ${MUSSEL_BED} + stage (0-2), flat, in water`);
+        if (r.kind !== undefined && r.living === undefined && (!JAR_KINDS.includes(r.kind) || r.id !== BUTTERFLY_JAR + JAR_KINDS.indexOf(r.kind))) bd.push(`${at}: a Butterfly Jar is ${BUTTERFLY_JAR} + its kind (${JAR_KINDS.join(', ')})`);
+        if (r.step !== undefined && !STEP_NAMES.includes(r.step)) bd.push(`${at}: step is one of ${STEP_NAMES.join(', ')}, not ${JSON.stringify(r.step)}`);
         // (Beta 0.1.6.4) the seasons' looks: season (red, gold or brown: leaves that drop theirs; dry: bare in the dry season) only on
         // leaves; straw and litter are true; bloom (the warmth a flower blooms from) a whole number
         if (r.season !== undefined && (!['red', 'gold', 'brown', 'dry'].includes(r.season) || !(BLOCKS[r.id] && BLOCKS[r.id].leaves))) bd.push(`${at}: season is red, gold, brown or dry, on leaves`);

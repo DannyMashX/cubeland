@@ -74,7 +74,7 @@ public partial class Main : Node3D
 			if (OS.GetCmdlineUserArgs().Contains("--noplants")) EarthCol.PlantsOn = false;   // (0.1.5.5 test: the trees and W only)
 			var sw = System.Diagnostics.Stopwatch.StartNew();
 			var plan = new EarthPlan(Worlds.SeedFrom(st), ArgInt("--size=", 2048), ArgInt("--room=", 0));
-			long planMs = sw.ElapsedMilliseconds; var tw = OS.GetCmdlineUserArgs().Contains("--notrees") ? null : new World(Worlds.SeedFrom(st), 4, 640, plan.Size, 1, 9); var cols = new EarthCol(plan, tw?.Gen); int ncx = plan.Size / 16;   // (the trees: land 9, Earthlike's, trunks up into the leaves)
+			long planMs = sw.ElapsedMilliseconds; var tw = OS.GetCmdlineUserArgs().Contains("--notrees") ? null : new World(Worlds.SeedFrom(st), 4, 640, plan.Size, 1, Math.Clamp(ArgInt("--land=", 9), 9, World.LandVersion)); var cols = new EarthCol(plan, tw?.Gen) { QList = HasArg("--qlist") }; int ncx = plan.Size / 16;   // (the trees: land 9, Earthlike's, trunks up into the leaves)
 			if (tw != null && !OS.GetCmdlineUserArgs().Contains("--nostairs"))
 			{   // (0.1.5.5) STAIRS: the staircases found with nothing skipped, each region's "x,y,z,dir,n,mat" or "none", rows of z then x
 				var ssw = System.Diagnostics.Stopwatch.StartNew(); cols.Stairs = cols.FindStairs(new System.Collections.Generic.HashSet<int>());
@@ -113,6 +113,45 @@ public partial class Main : Node3D
 				for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) lifeCols.Add((Math.Clamp((lsx >> 4) + dx, 0, ncx - 1), Math.Clamp((lsz >> 4) + dz, 0, ncx - 1)));
 				foreach (var (acx, acz) in lifeCols) foreach (int v in cols.Draw(acx, acz)) if (v > 0 && Life(v)) lc[v] = lc.GetValueOrDefault(v) + 1;
 				GD.Print("LIFECOUNT " + (lc.Count == 0 ? "none" : string.Join(" ", lc.Select(kv => $"{kv.Key}:{kv.Value}"))));
+				if (tw != null && (World.Quest(tw.Gen.Land) || cols.QList))
+				{   // (Beta 0.1.8.0) Q's spots in the same columns (land 10: put in; land 9 with --qlist: only listed): QCOUNT id:count,
+					// then a LAND10 line for each chunk, its spots in drawing order (z, then x) as x,y,z,id
+					var qc = new System.Collections.Generic.SortedDictionary<int, int>(); var ql = new System.Collections.Generic.List<string>();
+					foreach (var (acx, acz) in lifeCols)
+					{
+						cols.Draw(acx, acz);
+						foreach (var q in cols.QSpots) qc[q.id] = qc.GetValueOrDefault(q.id) + 1;
+						ql.Add($"LAND10 {acx},{acz}: " + (cols.QSpots.Count == 0 ? "none" : string.Join(" ", cols.QSpots.Select(q => $"{q.x},{q.y},{q.z},{q.id}"))));
+					}
+					GD.Print("QCOUNT " + (qc.Count == 0 ? "none" : string.Join(" ", qc.Select(kv => $"{kv.Key}:{kv.Value}"))));
+					if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--qsurvey=")) is { } qsa)
+					{   // (testing) every Nth chunk across the map: Q's blocks, and how many columns pass each of its gates
+						int N = int.Parse(qsa[10..]); var qs = new System.Collections.Generic.SortedDictionary<int, int>(); cols.QDiag = new();
+						for (int acz = N / 2; acz < ncx; acz += N) for (int acx = N / 2; acx < ncx; acx += N) { cols.Draw(acx, acz); foreach (var q in cols.QSpots) qs[q.id] = qs.GetValueOrDefault(q.id) + 1; }
+						GD.Print($"QSURVEY every {N}th chunk: " + string.Join(" ", qs.Select(kv => $"{kv.Key}:{kv.Value}")));
+						foreach (var kv in cols.QDiag.OrderBy(kv => kv.Key, StringComparer.Ordinal)) GD.Print($"QDIAG {kv.Key}: {kv.Value}");
+						cols.QDiag = null;
+					}
+					foreach (var l in ql) GD.Print(l);
+					if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--spreadtest=")) is { } spa)
+					{   // (Beta 0.1.8.0) SPREADIN lines (web's form; land 9 with --qlist): Q's spots in the same columns, for D0 = 0 and 13, each
+						// x,y,z,id,day: its first fill day from D0 to D0 + 47 ('-' none), or "none"; --spreadout=PATH writes them there (LF)
+						string name = spa[13..]; long sseed = Worlds.SeedFrom(st);
+						var sl = new SeasonLook(new Weather(sseed, 4, plan.Size, plan.Size, plan, null), true, plan.Size);
+						var wk = new System.Collections.Generic.Dictionary<(int, int, long), int>();
+						int W(int x, int z, long k) { if (!wk.TryGetValue((x, z, k), out int v)) wk[(x, z, k)] = v = sl.BlendAt(x, z, sl.Minute(40 * k)).Ts; return v; }
+						var sp = new System.Collections.Generic.List<string>();
+						foreach (long from in new long[] { 0, 13 })
+							foreach (var (acx, acz) in lifeCols)
+							{
+								cols.Draw(acx, acz);
+								var s = cols.QSpots.Select(q => { long d = World.SpreadDay(sseed, q.x, q.y, q.z, q.id, from, from + 47, k => W(q.x, q.z, k)); return $"{q.x},{q.y},{q.z},{q.id},{(d < 0 ? "-" : d.ToString())}"; }).ToList();
+								sp.Add($"SPREADIN {name} D0={from} {acx},{acz}: " + (s.Count == 0 ? "none" : string.Join(" ", s)));
+							}
+						if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--spreadout=")) is { } spo) System.IO.File.WriteAllText(spo[12..], string.Join('\n', sp) + '\n');
+						else foreach (var l in sp) GD.Print(l);
+					}
+				}
 			}
 			if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--startsurvey=")) is { } sva)
 			{   // (test: the ground's top blocks round the start, dry or under up to 3 of water, and the nearest of each kind)
@@ -726,6 +765,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		bool held = world.Lazy && !world.ColumnGrown(Math.Clamp((int)Math.Floor(player.Pos.X) >> 4, 0, World.NCX - 1), Math.Clamp((int)Math.Floor(player.Pos.Z) >> 4, 0, World.NCZ - 1));
 		if (!dead && !held && (moving || (inv.Survival && invOpen && (!netClient || welcomed))))   // (survival keeps falling while the inventory is open)
 		{
+			BushTouch(dt);   // (Beta 0.1.8.0: brambles and prickly pears)
 			var ev = player.Update(dt, !moving ? default : new Player.Keys
 			{
 				F = Input.IsPhysicalKeyPressed(Key.W), B = Input.IsPhysicalKeyPressed(Key.S),
@@ -1001,7 +1041,7 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		{   // run twice: the first time builds a little tower and saves; the second time checks it came back
 			savetestDone = true;
 			int x = (int)spawnPoint.X + 3, z = (int)spawnPoint.Z, y = world.Heights[z * World.WX + x] + 1;
-			bool has = world.Edits.Count > 0;
+			bool has = world.Edits.Keys.Any(i => !world.Grown.Contains(i));   // (Beta 0.1.8.0: a player's edit; spread-in's natural fills don't count)
 			if (!has)
 			{
 				for (int k = 0; k < 4; k++) world.SetBlock(x, y + k, z, Blocks.Brick == 0 ? 12 : 12);
@@ -1400,11 +1440,17 @@ GD.Print($"PLANCRUST crust {100.0 * plan.Crust.Count(q => q) / plan.Crust.Length
 		if (args.Contains("--skiptest") && !skipTested && !menuOpen && shotTimer > 0.3f) SkipTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--wintertest") && !winterTested && !menuOpen && inv.Survival && shotTimer > 0.3f) WinterTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--winterplay")) WinterPlayTick();   // (test, Beta 0.1.7.0: Main.WinterPlay.cs)
+		if (args.Contains("--bushplay")) BushPlayTick();   // (test, Beta 0.1.8.0: Main.BushPlay.cs)
+		if (args.Any(a => a.StartsWith("--spreadplay"))) SpreadPlayTick();   // (test, Beta 0.1.8.0: Main.SpreadPlay.cs)
+		if (args.Contains("--livingplay")) LivingPlayTick();   // (test, Beta 0.1.8.0: Main.LivingPlay.cs)
+		if (args.Any(a => a.StartsWith("--mixherds"))) MixHerdsTick();   // (test, Beta 0.1.8.0: Main.MixHerds.cs)
+		if (args.Any(a => a.StartsWith("--goback171="))) GoBack171Tick();   // (test, Beta 0.1.8.0: Main.GoBack171.cs)
 		if (args.Contains("--winterlines")) WinterLinesTick();   // (test, Beta 0.1.7.0: Main.WinterLines.cs)
 		if (args.Any(a => a.StartsWith("--mixwinter"))) MixWinterTick();   // (test, Beta 0.1.7.0: Main.MixWinter.cs)
 		if (args.Any(a => a.StartsWith("--droptest="))) DropTestTick();   // (test, Beta 0.1.7.0: Main.DropTest.cs)
 		if (args.Any(a => a.StartsWith("--serverdrop="))) ServerDropTick();   // (test, Beta 0.1.7.0: Main.ServerDrop.cs)
 		if (args.Any(a => a.StartsWith("--gobackice="))) GoBackIceTick();   // (test, Beta 0.1.7.0: Main.GoBackIce.cs)
+		if (args.Contains("--naturaltest")) NaturalTestTick();   // (test, Beta 0.1.8.0 groundwork: Main.NaturalTest.cs)
 		if (!farmSaveTested && !menuOpen && shotTimer > 0.3f && args.Any(a => a.StartsWith("--farmsavetest="))) FarmSaveTest();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--mixfarm") && !menuOpen && shotTimer > 0.3f) MixFarm();   // (test, Beta 0.1.6.5: Main.FarmTest.cs)
 		if (args.Contains("--earthlife") && !earthLifeTested && !menuOpen && shotTimer > 0.3f)

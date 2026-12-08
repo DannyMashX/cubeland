@@ -37,7 +37,11 @@ public partial class Main
 		WeatherLooks(dt);
 		SeasonLooksTick();   // (Beta 0.1.6.4)
 		world.TickWinter(p.X, p.Z, (int)RenderBlocks + 32, WinterBudgetMs);   // (Beta 0.1.7.0: snow, ice and icicles near you)
+		world.BushTick(Sky.DayOf(sky.Clock));   // (Beta 0.1.8.0: the bushes' day)
+		world.SpreadHost = !netClient; world.SpreadTick(1.5);   // (Beta 0.1.8.0: spread-in's round at the day's turn, a little each frame)
+		if (!netClient && (musselTimer -= dt) <= 0) { musselTimer += 1; if (musselTimer < 0) musselTimer = 1; world.MusselTick(rnd); }   // (Beta 0.1.8.0: the Mussel Beds, once a second, on the host or alone)
 	}
+	float musselTimer = 1;
 	const double WinterBudgetMs = 3;
 	// (Beta 0.1.7.0) a falling icicle at p: does it hit you? (Survival: a quarter heart)
 	bool IcicleHits(Vector3 p)

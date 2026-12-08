@@ -264,12 +264,12 @@ public partial class Main
 	void ForageDone(Mob m, int x, int y, int z)
 	{
 		var A = m.T.A;
-		if (m.Type == "goat") { if (GoatTarget(x, y, z) is not { } t) return; world.SetBlock(t.x, t.y, t.z, 0); Sound.I?.Place(5); }
+		if (m.Type == "goat") { if (GoatTarget(x, y, z) is not { } t) return; world.SetNatural(t.x, t.y, t.z, 0); Sound.I?.Place(5); }
 		if (m.Type == "boar")
 		{
 			int under = world.GetBlock(x, y - 1, z);
 			if (!GrassFor(under)) return;
-			world.SetBlock(x, y - 1, z, BareOf(under)); Sound.I?.Place(Blocks.Dirt);   // (rooted up: Dirt, or a grassy soil's bare soil, which stays)
+			world.SetNatural(x, y - 1, z, BareOf(under)); Sound.I?.Place(Blocks.Dirt);   // (rooted up: Dirt, or a grassy soil's bare soil, which stays)
 			if (Truffle > 0 && rnd.NextDouble() < A.truffleChance) drops.Add(Truffle, x + 0.5f, y + 0.3f, z + 0.5f);
 		}
 		m.Happy = Math.Min(A.happyMax, m.Happy + A.forage.happy);
@@ -318,7 +318,7 @@ public partial class Main
 			if (Blocks.IsSoil(s) && world.GetBlock(x, y, z) == 0)
 			{   // empty tilled soil: it stays tilled, and now and then it's fertilized
 				world.SoilWorked(World.Idx(x, y - 1, z));
-				if (!Blocks.SoilFert(s) && rnd.NextDouble() < A.fertChance) world.SetBlock(x, y - 1, z, Blocks.SoilId(Blocks.SoilWet(s), true));
+				if (!Blocks.SoilFert(s) && rnd.NextDouble() < A.fertChance) world.SetNatural(x, y - 1, z, Blocks.SoilId(Blocks.SoilWet(s), true));
 			}
 		}
 		if ((m.PeckIn -= dt) <= 0)
@@ -342,9 +342,9 @@ public partial class Main
 		bool grain = Blocks.IsCrop(id);
 		int st = grain ? Array.IndexOf(Blocks.GrainStages, id) : Blocks.B[id].Stage, up = world.GetBlock(x, y + 1, z);
 		bool hasTop = Blocks.Get(up) is { Top: true };
-		if (st == 0) { world.SetBlock(x, y, z, 0); Sound.I?.Place(1); return; }
-		world.SetBlock(x, y, z, grain ? id - 1 : Blocks.CropBlock(Blocks.B[id].Crop, st - 1));
-		if (hasTop) world.SetBlock(x, y + 1, z, st - 1 >= 2 ? Blocks.CropBlock("corn", st - 1, true) : 0);
+		if (st == 0) { world.SetNatural(x, y, z, 0); Sound.I?.Place(1); return; }
+		world.SetNatural(x, y, z, grain ? id - 1 : Blocks.CropBlock(Blocks.B[id].Crop, st - 1));
+		if (hasTop) world.SetNatural(x, y + 1, z, st - 1 >= 2 ? Blocks.CropBlock("corn", st - 1, true) : 0);
 		Sound.I?.Place(1);
 	}
 	// a deer: remembers the sapling of the last leaves it passed, plants it now and then, and nibbles saplings
@@ -363,7 +363,7 @@ public partial class Main
 			m.SowIn = A.sowEvery;
 			if (m.Sow > 0 && rnd.NextDouble() < A.sowChance && Blocks.PlantsLikeGrass(world.GetBlock(x, y - 1, z)) && world.GetBlock(x, y, z) == 0 && World.Inside(x, y, z)
 				&& world.SkyTop[z * World.WX + x] < y && !LogNear(x, y, z, A.sowClear, null) && !SaplingNear(x, y, z, A.sowClear))
-			{ world.SetBlock(x, y, z, m.Sow); world.Grown.Add(World.Idx(x, y, z)); }   // (planted by a deer: natural, like a tree a sapling grew)
+			{ world.SetBlock(x, y, z, m.Sow); world.MarkGrown(World.Idx(x, y, z)); }   // (planted by a deer: natural, like a tree a sapling grew)
 		}
 		if ((m.NibbleIn -= dt) <= 0)
 		{
@@ -373,7 +373,7 @@ public partial class Main
 				int b = world.GetBlock(x + dx, y + dy, z + dz);
 				float hx = x + dx + 0.5f - m.X, hz = z + dz + 0.5f - m.Z;
 				if (Blocks.Get(b)?.Grows == null || MathF.Sqrt(hx * hx + hz * hz) > A.nibbleRange) continue;
-				if (rnd.NextDouble() < A.nibbleChance) { world.SetBlock(x + dx, y + dy, z + dz, 0); Sound.I?.Place(1); m.Happy = Math.Min(A.happyMax, m.Happy + A.forage.happy); }
+				if (rnd.NextDouble() < A.nibbleChance) { world.SetNatural(x + dx, y + dy, z + dz, 0); Sound.I?.Place(1); m.Happy = Math.Min(A.happyMax, m.Happy + A.forage.happy); }
 				return;
 			}
 		}

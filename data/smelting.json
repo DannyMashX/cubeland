@@ -37,6 +37,7 @@
     "dead_bush": 1
   },
   "SMELTS": [
+    {"out": "cooked_mussels", "from": "raw_mussels"},
     { "out": "brick", "from": "clay_ball" },
     { "out": "terracotta", "from": "clay" },
     { "out": "andesite", "from": "cobbled_andesite" },

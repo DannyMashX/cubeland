@@ -42,6 +42,8 @@ public static class Worlds
 		public Dictionary<long, float> Saplings = new();   // saplings: lucky ticks so far (Beta 0.1.6.5: no longer written, nor this one's Crops)
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long[][] FarmMinutes;   // (Beta 0.1.6.5, Earthlike: [cx, cz, the last minute its farm was stepped])
 		public long[] Grown = Array.Empty<long>();          // the blocks saplings grew (natural, not put there)
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long[] Picked;   // (Beta 0.1.8.0: picked bushes, block index, day, ...)
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? SpreadFrom;   // (Beta 0.1.8.0: the first day a 0.1.7.1 or later game ran it)
 		public Dictionary<long, Kilns.Kiln> Kilns = new();
 	}
 	static readonly JsonSerializerOptions Opts = new() { IncludeFields = true };
@@ -96,7 +98,7 @@ public static class Worlds
 		long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 		var w = new Info { Id = Convert.ToString(now, 16) + Random.Shared.Next(0x1000, 0xffff).ToString("x"), Name = name == "" ? $"World {list.Count + 1}" : name,
 			Seed = SeedFrom(seedText), Gen = gen, Mode = mode == "survival" ? "survival" : "creative", Ver = Main.Version, Created = now, Played = now, H = World.TallWorlds ? 640 : 192, S = World.ValidSize(World.TallWorlds ? 640 : size, World.TallWorlds ? 640 : 192), B = World.ValidBiomes(biomes), Land = World.NewLand };
-		if (gen == 4) { w.H = 640; w.S = size == 1024 ? 1024 : 2048; w.B = 1; w.Land = 9; }   // (Earthlike: 640 tall, 1024 or 2048 across, land 9)
+		if (gen == 4) { w.H = 640; w.S = size == 1024 ? 1024 : 2048; w.B = 1; w.Land = 10; }   // (Earthlike: 640 tall, 1024 or 2048 across, land 9)
 		list.Add(w); SaveList();
 		return w;
 	}

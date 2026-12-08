@@ -56,6 +56,7 @@ public class BlockDef
 	public bool NoDrop;               // (Beta 0.1.7.0) it gives nothing when broken, even from the inventory (the Icicle, Glacier Ice, Blue Ice)
 	public string In;              // an ore in a rock: the rock (its key's in= state)
 	public int Flow = -1, Pace;    // river water: the way it runs (0-7, 8 falling; -1: not river water) and its pace (0-2)
+	public string Living, Kind, Step; public int Face;   // (Beta 0.1.8.0) a living block (bush, lichen, mussel; Stage); a bush's or jar's kind; the release that shows it; lichen's face
 	public BlockDef Copy() => (BlockDef)MemberwiseClone();
 }
 
@@ -449,7 +450,17 @@ public static partial class Blocks
 			}
 		PutDoors(Nums.Blocks.EARTH_DOORS, allKeys);
 		Splittable = Splittable.Concat(PutForms(Nums.Blocks.EARTH_FORMS, allKeys)).ToArray();
-		rows = rows.Concat(earth).ToList();
+		// (Beta 0.1.8.0) the update's rows (HERDS), read last so no block or picture before them moves; they can name any row
+		var herds = RowTable(Nums.Blocks, "HERDS").Select(r => (r, b: RowDef(r, P))).ToList();
+		var herdKeys = RowKeys(rows.Concat(earth).Concat(herds));
+		foreach (var (r, b) in herds)
+		{
+			RowRefs(b, r, herdKeys);
+			if (r.id < 1 || r.id >= MaxId) throw new InvalidOperationException($"data/blocks.json: block {r.id} ({r.name}) isn't 1-{MaxId - 1}");
+			if (B[r.id] != null) throw new InvalidOperationException($"data/blocks.json: block {r.id} ({r.name}) is there twice");
+			B[r.id] = b;
+		}
+		rows = rows.Concat(earth).Concat(herds).ToList();
 		// the lists the blocks' fields make: the item rows, Items, and each block's looks (itself, then the rows with a look that
 		// drop it, by look). Earthlike's are left out until it's ready (Shown)
 		ItemRows = rows.Where(x => x.r.item && Shown(x.r.id)).Select(x => x.r.id).ToArray();
@@ -460,7 +471,16 @@ public static partial class Blocks
 	static readonly Dictionary<int, int[]> looks = new();
 	// a block the game shows (in Items, the creative inventory, search, the Shapes tab and recipes): all but Earthlike's, until
 	// it's ready
-	public static bool Shown(int id) => WorldGen.EarthlikeOn || B[id] is not { Earthlike: true };   // (EarthlikeOn: so --earthlike tests what the release shows)
+	public static bool Shown(int id) => (WorldGen.EarthlikeOn || B[id] is not { Earthlike: true }) && !Hidden(id);   // (EarthlikeOn: so --earthlike tests what the release shows)
+	// (Beta 0.1.8.0) a row of a step still to come (blocks.json step, numbers.json HIDDEN_STEPS): a real block (it loads, draws and
+	// saves), just not offered yet. The steps by name, so the number of releases doesn't change the data
+	public static bool Hidden(int id) => B[id]?.Step is { } s && Array.IndexOf(Nums.N.HIDDEN_STEPS ?? Array.Empty<string>(), s) >= 0;
+	public static readonly string[] StepNames = { "herds", "seas", "butterflies", "weathering" };
+	// (Beta 0.1.8.0) the living blocks, by number: Lichen = 3970 + face x 4 + stage; a bush = 5061 + kind x 4 + stage; a Mussel Bed
+	// = 5090 + stage; a Butterfly Jar = 3725 + kind
+	public const int LichenBlock = 3970, BushBlock = 5061, MusselBed = 5090, GlassJar = 3724, ButterflyJar = 3725;
+	public static readonly string[] BushKinds = { "blueberry", "lingonberry", "raspberry", "blackberry", "saskatoon", "prickly_pear", "guava" };
+	public static readonly string[] JarKinds = { "cabbage_white", "common_blue", "swallowtail", "peacock", "mourning_cloak", "painted_lady", "monarch", "blue_morpho" };
 
 	// ---- Doors: one for each wood (data/blocks.json's DOORS). The item puts down a door 2 blocks tall: 32 states (see DoorBlocks) ----
 	static readonly Dictionary<int, int> doorOf = new();

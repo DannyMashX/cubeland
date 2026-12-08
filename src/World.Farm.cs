@@ -62,7 +62,7 @@ public partial class World
 		if (plan == null) return Growth.NoRoom;
 		if (justLook) return Growth.Grew;
 		foreach (long i in cells) { var (cx, cy, cz) = FromIdx(i); SetBlock(cx, cy, cz, 0); }
-		foreach (var (bx, by, bz, bid) in plan) { SetBlock(bx, by, bz, bid); Grown.Add(Idx(bx, by, bz)); }
+		foreach (var (bx, by, bz, bid) in plan) { SetBlock(bx, by, bz, bid); MarkGrown(Idx(bx, by, bz)); }
 		return Growth.Grew;
 	}
 
@@ -88,7 +88,7 @@ public partial class World
 	{
 		if (!FertLeft.TryGetValue(soil, out int n)) return;
 		if (--n > 0) FertLeft[soil] = n;
-		else { var (x, y, z) = FromIdx(soil); SetBlock(x, y, z, B.SoilId(B.SoilWet(Blocks[soil]), false)); }
+		else { var (x, y, z) = FromIdx(soil); SetNatural(x, y, z, B.SoilId(B.SoilWet(Blocks[soil]), false)); }
 	}
 
 	// how fast a crop grows on this soil (0 = not on soil: it doesn't grow; crop: its own dry rate, if it has one)
@@ -108,7 +108,7 @@ public partial class World
 			if ((Grazed[i] -= step) > 0) continue;
 			Grazed.Remove(i);
 			var (x, y, z) = FromIdx(i);
-			if (!Solid(x, y + 1, z) && !B.IsWater(GetBlock(x, y + 1, z))) SetBlock(x, y, z, was == B.Dirt ? B.Grass : was + 10);   // (0.1.5.5: a bare soil grows back grassy)
+			if (!Solid(x, y + 1, z) && !B.IsWater(GetBlock(x, y + 1, z))) SetNatural(x, y, z, was == B.Dirt ? B.Grass : was + 10);   // (0.1.5.5: a bare soil grows back grassy)
 		}
 		foreach (long i in new List<long>(Soils))
 		{
@@ -118,7 +118,7 @@ public partial class World
 			if (t < RevertTime) { soilIdle[i] = t; continue; }
 			soilIdle.Remove(i);
 			var (x, y, z) = FromIdx(i);
-			SetBlock(x, y, z, B.Dirt);
+			SetNatural(x, y, z, B.Dirt);
 		}
 	}
 
@@ -157,7 +157,7 @@ public partial class World
 		foreach (long i in new List<long>(soils))
 		{
 			int want = B.SoilId(dist.ContainsKey(i), B.SoilFert(Blocks[i]));
-			if (Blocks[i] != want) { var (x, y, z) = FromIdx(i); SetBlock(x, y, z, want); }
+			if (Blocks[i] != want) { var (x, y, z) = FromIdx(i); SetNatural(x, y, z, want); }
 		}
 	}
 }

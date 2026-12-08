@@ -53,7 +53,7 @@
       "willow_sapling", "cedar_sapling", "maple_sapling", "birch_sapling", "aspen_sapling", "redwood_sapling",
       "cherry_sapling", "cypress_sapling", "juniper_sapling", "larch_sapling", "holly_sapling", "orange_sapling", "palo_verde_sapling", "mahogany_sapling", "acacia_sapling", "stiltroot_sapling", "teak_sapling", "cantaloupe", "dead_bush",
       "tundra_shrub", "cotton_grass", "fireweed", "gentian", "edelweiss", "short_grass", "tall_grass", "bunch_grass", "grey_shrub",
-      "fern", "tree_fern", "hanging_vines", "reeds", "pond_leaves", "dune_grass", "sea_weed", "reef_fan", "thorn_bush"
+      "fern", "tree_fern", "hanging_vines", "reeds", "pond_leaves", "dune_grass", "sea_weed", "reef_fan", "thorn_bush", "lichen#face=0,stage=0", "blueberry_bush#stage=1", "lingonberry_bush#stage=1", "raspberry_bush#stage=1", "blackberry_bramble#stage=1", "saskatoon_bush#stage=1", "prickly_pear#stage=1", "guava_bush#stage=1", "milkweed"
     ] },
     { "name": "Wood", "items": [
       "oak_log", "stripped_oak_log", "oak_planks", "oak_leaves", "fir_log", "stripped_fir_log", "fir_planks", "fir_leaves", "palm_log",
@@ -89,7 +89,7 @@
       "bronite_utility_belt", "rosium_utility_belt", "steel_utility_belt", "linen_bag"
     ] },
     { "name": "Food", "items": [
-      "chocolate", "bread", "raw_meat", "cooked_meat", "dates", "cherries", "oranges", "juniper_berries", "potato", "baked_potato",
+      "chocolate", "bread", "raw_meat", "cooked_meat", "dates", "cherries", "oranges", "juniper_berries", "blueberries", "lingonberries", "raspberries", "blackberries", "saskatoon_berries", "prickly_pear", "guava", "raw_mussels", "cooked_mussels", "potato", "baked_potato",
       "turnip", "roasted_corn", "cantaloupe_slice", "egg", "cooked_egg", "jug_of_milk", "truffle"
     ] },
     { "name": "Materials", "items": [

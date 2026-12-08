@@ -28,7 +28,7 @@ public partial class Main
 		changeFrom = from; changeColor = color; changeTime = 0.8f;
 	}
 	// amount is in quarter hearts. from = what hit you (knocks you away from it)
-	public void HurtPlayer(int amount, Vector3? from = null)
+	public void HurtPlayer(int amount, Vector3? from = null, bool armor = true)   // (armor false: armour doesn't help, Beta 0.1.8.0)
 	{
 		if (!inv.Survival || dead) return;
 		if (!Locked && !invOpen) return;   // nothing hurts you while paused
@@ -39,7 +39,7 @@ public partial class Main
 		}
 		ShowChange(health, "red");
 		int dmg = Math.Max(1, amount);
-		float guard = inv.ArmorBlock();   // armor takes its share (rounded up or down at random, so small hits still add up right)
+		float guard = armor ? inv.ArmorBlock() : 0;   // armor takes its share (rounded up or down at random, so small hits still add up right)
 		if (guard > 0) { float left = dmg * (1 - guard); dmg = (int)MathF.Floor(left) + (rnd.NextDouble() < left % 1 ? 1 : 0); WearArmor(); }
 		health = Math.Max(0, health - dmg);
 		hurtFlash = 0.35f;

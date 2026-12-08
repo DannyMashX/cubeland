@@ -28,7 +28,7 @@ public sealed class EarthCol
 	public int[] Draw(int cx, int cz, bool bare = false)
 	{
 		var col = new int[16 * 16 * H];
-		riverCache.Clear();
+		riverCache.Clear(); QSpots.Clear(); QUnder.Clear();
 		var rivers = RiversFor(cx, cz);
 		var spots = new Spot[256];
 		for (int z = 0; z < 16; z++)
@@ -419,12 +419,19 @@ public sealed class EarthCol
 	public static bool LifeTop(int t) => t >= 3700 && t <= 3723 || t >= 3940 && t <= 3961 || t >= 194 && t <= 198;
 	void Life(int[] col, int cx, int cz, Spot[] spots)
 	{
+		bool quest = World.Quest(Gen.Land);
 		for (int z = 0; z < 16; z++)
 			for (int x = 0; x < 16; x++)
 			{
 				int bx = cx * 16 + x, bz = cz * 16 + z; var s = spots[z * 16 + x];
 				int top = TopBlock(s, bx, bz);
-				if (!Wild(col, x, z, bx, bz, s, top) && PlantsOn) Cover(col, x, z, bx, bz, s, top);
+				bool took = Wild(col, x, z, bx, bz, s, top);
+				if (!took && PlantsOn) took = Cover(col, x, z, bx, bz, s, top);
+				if (!took && (quest || QList) && Quest(col, x, z, bx, bz, s, top, out int qy, out int qid))
+				{   // (Beta 0.1.8.0: land 10 puts Q's block in; land 9 only lists it, for spreading in)
+					if (quest) col[At(x, qy, z)] = qid;
+					QSpots.Add((bx, qy, bz, qid)); QUnder.Add(col[At(x, qy - 1, z)]);
+				}
 			}
 	}
 	// is block column (x, z) a spot of wild crop row k: some patch middle within the row's spread (lowest z, then lowest x) that
@@ -498,25 +505,26 @@ public sealed class EarthCol
 		Blocks.PlantsLikeGrass(top) || Blocks.PlantsLikeDirt(top) || top == 3920 || top == 3934 || top == EarthIds.Peat || top == 3931 || top == CharredGround || top == EarthIds.SwampGrass
 		|| id == DuneGrass && top == EarthIds.Sand || id == ThornBush && (top == EarthIds.Sand || top == 3939 || top == 3928)
 		|| id == Reeds && (top == EarthIds.Mud || top == EarthIds.Silt);
-	void Cover(int[] col, int x, int z, int bx, int bz, in Spot s, int top)
+	// (Beta 0.1.8.0: true if it wrote anything into the column)
+	bool Cover(int[] col, int x, int z, int bx, int bz, in Spot s, int top)
 	{
-		if (s.row.Snow > 0) return;
-		var list = CoverRow.Of(s.sub, P.Biome[SurfCell(bx, bz, out _, out _)]); if (list == null) return;
+		if (s.row.Snow > 0) return false;
+		var list = CoverRow.Of(s.sub, P.Biome[SurfCell(bx, bz, out _, out _)]); if (list == null) return false;
 		double u = P.Hash(bx, bz, 7850), sum = 0; int pick = 0;
 		foreach (var (id, share) in list) { sum += share; if (u < sum) { pick = id; break; } }
-		if (pick == 0 || TreeKind(bx, bz, out _) != null) return;
+		if (pick == 0 || TreeKind(bx, bz, out _) != null) return false;
 		int yg = s.yg;
 		if (pick is SeaWeed or ReefFan)
 		{   // (in the sea, on the bed, into its water: at least 3 deep for Sea Weed, 2 for a Reef Fan)
-			if (!s.wet || !P.Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < (pick == SeaWeed ? 3 : 2)) return;
-			if (col[At(x, yg + 1, z)] != EarthIds.Water || pick == SeaWeed && col[At(x, yg + 2, z)] != EarthIds.Water) return;
+			if (!s.wet || !P.Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < (pick == SeaWeed ? 3 : 2)) return false;
+			if (col[At(x, yg + 1, z)] != EarthIds.Water || pick == SeaWeed && col[At(x, yg + 2, z)] != EarthIds.Water) return false;
 			col[At(x, yg + 1, z)] = pick; if (pick == SeaWeed) col[At(x, yg + 2, z)] = TwoTallTop(pick);
-			return;
+			return true;
 		}
 		if (pick == PondLeaves)
 		{   // (on still water that isn't the sea or a river, 1 to 3 deep, not iced: in the air on its top)
-			if (!s.wet || P.Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < 1 || s.top - yg > 3 || s.top + 1 >= H || col[At(x, s.top + 1, z)] != 0) return;
-			col[At(x, s.top + 1, z)] = PondLeaves; return;
+			if (!s.wet || P.Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < 1 || s.top - yg > 3 || s.top + 1 >= H || col[At(x, s.top + 1, z)] != 0) return false;
+			col[At(x, s.top + 1, z)] = PondLeaves; return true;
 		}
 		if (pick == Vines)
 		{   // (from the lowest leaves above top + 2 with air under them, 1-3 down, into air only)
@@ -525,13 +533,115 @@ public sealed class EarthCol
 				if (!Blocks.IsLeaves(col[At(x, y, z)]) || col[At(x, y - 1, z)] != 0) continue;
 				int len = 1 + (int)Math.Floor(P.Hash(bx, bz, 7851) * 3);
 				for (int k = 1; k <= len && col[At(x, y - k, z)] == 0; k++) col[At(x, y - k, z)] = Vines;
-				return;
+				return true;
 			}
-			return;
+			return false;
 		}
 		int up = TwoTallTop(pick);   // (a land plant: dry, outside a channel, its ground, air above (2 for the two-tall))
-		if (!Dry(s) || yg + 2 >= H || !CoverGround(pick, top) || col[At(x, yg + 1, z)] != 0 || up != 0 && col[At(x, yg + 2, z)] != 0) return;
+		if (!Dry(s) || yg + 2 >= H || !CoverGround(pick, top) || col[At(x, yg + 1, z)] != 0 || up != 0 && col[At(x, yg + 2, z)] != 0) return false;
 		col[At(x, yg + 1, z)] = pick; if (up != 0) col[At(x, yg + 2, z)] = up;
+		return true;
+	}
+
+	// ---- (Beta 0.1.8.0) Q, land 10's last pass: mussel beds, ground lichen, berry bushes and milkweed ----
+	// Q runs on a column only where W and P wrote nothing into it, no tree stands (TreeKind) and its row has no snow; the first
+	// of Q1-Q4 that takes the column wins, one block at the ground's top + 1. Land 9 worlds list the same spots (QList) to
+	// spread in. Every hash is the plan's (salts 7230-7237). The same as the web version.
+	public readonly List<(int x, int y, int z, int id)> QSpots = new();   // (Q's spots in the last Draw, drawing order)
+	public bool QList;   // (a land 9 world spreading in: list Q's spots without putting them in)
+	public readonly List<int> QUnder = new();   // (with each of QSpots, the block the column holds under it as grown: spread-in's test of the ground)
+	// Q's spots in the last Draw for spread-in: x, y, z, id, under, ... (null: none)
+	public int[] QFlat()
+	{
+		if (QSpots.Count == 0) return null;
+		var a = new int[QSpots.Count * 5];
+		for (int n = 0; n < QSpots.Count; n++) { var q = QSpots[n]; a[5 * n] = q.x; a[5 * n + 1] = q.y; a[5 * n + 2] = q.z; a[5 * n + 3] = q.id; a[5 * n + 4] = QUnder[n]; }
+		return a;
+	}
+	public const int MusselBedQ = 5090, LichenQ = 3970, BushQ = 5061, MilkweedQ = 3733;
+	// Q1's sea floor: a natural stone (Andesite, Sandstone, 4400-4410, 4760-4769), a gravel (Gravel, 5030-5051) or Sand
+	public static bool SeaBedRock(int t) => t == EarthIds.Stone || t == EarthIds.Sandstone || t is >= 4400 and <= 4410 || t is >= 4760 and <= 4769
+		|| t == EarthIds.Gravel || t is >= 5030 and <= 5051 || t == EarthIds.Sand;
+	// Q2's ground, and what lichen is placed on: a whole solid block that isn't see-through (no shape, not Transparent, not
+	// liquid, not walk-through, not an item, not leaves, not snow: layers or the Snow Block)
+	public static bool LichenGround(int t) => t > 0 && Blocks.Get(t) is { Shape: null, Transparent: false, Liquid: false, NoCollide: false, Item: false, Leaves: false, Layers: 0 }
+		&& t != EarthIds.SnowBlock;
+	// Q2: the ground lichen's chance by sub-biome, else by biome
+	static double LichenChance(int sub, int biome) => sub switch
+	{
+		EarthPlan.LichenField => 0.3, EarthPlan.LichenWoods => 0.2, EarthPlan.FrostCracks or EarthPlan.ForestTundra => 0.1, EarthPlan.GlacialGravel => 0.12,
+		_ => biome == EarthPlan.Tundra ? 0.06 : biome == EarthPlan.Taiga ? 0.04 : 0,
+	};
+	// Q3: the bush habitats (patch chance; kinds, Blocks.BushKinds: 0 blueberry, 1 lingonberry, 2 raspberry, 3 blackberry,
+	// 4 saskatoon, 5 prickly pear, 6 guava): the sub-biome's row, else the biome's
+	static readonly Dictionary<int, (double chance, int[] kinds)> BushSubs = new()
+	{
+		[EarthPlan.LarchStand] = (0.12, new[] { 0 }), [EarthPlan.BogEdge] = (0.12, new[] { 0 }),
+		[EarthPlan.ForestTundra] = (0.12, new[] { 0, 1 }), [EarthPlan.LichenWoods] = (0.10, new[] { 0, 1 }),
+		[EarthPlan.BirchGrove] = (0.10, new[] { 0 }), [EarthPlan.LichenField] = (0.06, new[] { 1 }),
+		[EarthPlan.Clearing] = (0.15, new[] { 2 }), [EarthPlan.OldBurn] = (0.15, new[] { 2 }), [EarthPlan.FireScar] = (0.12, new[] { 2 }),
+		[EarthPlan.Parkland] = (0.10, new[] { 2, 4 }),
+		[EarthPlan.WetMeadow] = (0.08, new[] { 3 }), [EarthPlan.RockyScrub] = (0.08, new[] { 3 }), [EarthPlan.Floodplain] = (0.08, new[] { 3 }),
+		[EarthPlan.FloodForest] = (0.08, new[] { 6 }),
+		[EarthPlan.Tallgrass] = (0.06, new[] { 4 }), [EarthPlan.Shortgrass] = (0.06, new[] { 4 }), [EarthPlan.Steppe] = (0.05, new[] { 4 }),
+		[EarthPlan.ThornScrub] = (0.10, new[] { 5 }), [EarthPlan.Mesas] = (0.06, new[] { 5 }), [EarthPlan.Pavement] = (0.06, new[] { 5 }),
+		[EarthPlan.WoodedSavanna] = (0.06, new[] { 6 }),
+	};
+	static readonly Dictionary<int, (double chance, int[] kinds)> BushBiomes = new()
+	{
+		[EarthPlan.Taiga] = (0.10, new[] { 0, 1 }), [EarthPlan.Tundra] = (0.04, new[] { 1 }), [EarthPlan.Woods] = (0.04, new[] { 2, 3 }),
+		[EarthPlan.Meadow] = (0.06, new[] { 3 }), [EarthPlan.Desert] = (0.03, new[] { 5 }), [EarthPlan.DryScrub] = (0.06, new[] { 5 }),
+		[EarthPlan.Badlands] = (0.04, new[] { 5 }), [EarthPlan.DryForest] = (0.06, new[] { 6 }), [EarthPlan.Rainforest] = (0.03, new[] { 6 }),
+	};
+	// (d3) the ground a bush takes, in the land and when planted: any ground a land plant takes (like Grass or Dirt, the
+	// grassy and bare soils, Tundra Moss, Bog Moss, Peat, Rich Soil, Charred Ground, Swamp Grass); prickly pear also Sand
+	public static bool BushSoil(int kind, int t) => Blocks.PlantsLikeGrass(t) || Blocks.PlantsLikeDirt(t) || t == 3920 || t == 3934 || t == EarthIds.Peat
+		|| t == 3931 || t == CharredGround || t == EarthIds.SwampGrass || kind == 5 && t == EarthIds.Sand;
+	// Q: the first of Q1-Q4 that takes the column: its spot's y (the ground's top + 1) and block; false if none
+	public Dictionary<string, int> QDiag;   // (testing, --qsurvey: how many columns pass each of Q's gates)
+	void QD(string k) { if (QDiag != null) QDiag[k] = QDiag.GetValueOrDefault(k) + 1; }
+	bool Quest(int[] col, int x, int z, int bx, int bz, in Spot s, int top, out int qy, out int qid)
+	{
+		int yg = s.yg; qy = yg + 1; qid = 0;
+		if (s.row.Snow > 0 || yg < 1 || yg + 1 >= H) return false;
+		int above = col[At(x, yg + 1, z)], sub = s.sub, biome = P.Biome[SurfCell(bx, bz, out _, out _)];
+		if (s.wet)
+		{   // Q1 MUSSEL BED: the sea (the column's own cell), outside a channel, not iced, 1-8 deep, Water above the ground; on
+			// the shingle beach, the wave-cut platform, sea cliffs or a fjord; a natural stone or gravel top; the cell's mean
+			// temperature under 15; then the chance, and the stage (sparse, thick, crowded)
+			if (!P.Sea[s.c.i] || s.channel >= 0 || Iced(s) || s.top - yg < 1 || s.top - yg > 8 || above != EarthIds.Water) return false;
+			if (QDiag != null) { QD("q1 shallow sea"); if (sub is EarthPlan.Shingle or EarthPlan.Platform or EarthPlan.SeaCliffs or EarthPlan.FjordS) { QD("q1 sub " + sub); QD("q1 top " + top); if (SeaBedRock(top)) QD("q1 rock, temp " + (P.Temp[s.c.i] < 15 ? "cool" : "warm")); } else QD("q1 other sub " + sub); }
+			if (sub is not (EarthPlan.WeedBeds or EarthPlan.Shingle or EarthPlan.Platform or EarthPlan.SeaCliffs or EarthPlan.FjordS) || !SeaBedRock(top)
+				|| P.Temp[s.c.i] >= 15 || P.Hash(bx, bz, 7230) >= 0.3) return false;
+			double u = P.Hash(bx, bz, 7231);
+			qid = MusselBedQ + (u < 0.45 ? 0 : u < 0.8 ? 1 : 2);
+		}
+		else
+		{
+			if (!Dry(s) || above != 0) return false;
+			double lc = LichenChance(sub, biome);
+			if (QDiag != null)
+			{
+				QD("dry"); if (lc > 0) { QD("q2 place"); if (LichenGround(top)) QD("q2 ground"); else QD("q2 not ground " + top); }
+				if (BushSubs.TryGetValue(sub, out var dr) || BushBiomes.TryGetValue(biome, out dr)) { QD("q3 habitat"); int kd = dr.kinds[Math.Min(dr.kinds.Length - 1, (int)Math.Floor(P.Hash(bx >> 3, bz >> 3, 7236) * dr.kinds.Length))]; QD($"q3 kind {kd} top {top}"); }
+				if (sub is EarthPlan.Tallgrass or EarthPlan.Shortgrass or EarthPlan.Wildflowers || biome is EarthPlan.Plains or EarthPlan.Meadow or EarthPlan.Savanna) { QD("q4 place"); if (Blocks.PlantsLikeGrass(top)) QD("q4 grassy"); }
+			}
+			if (lc > 0 && LichenGround(top) && P.Hash(bx, bz, 7232) < lc)
+			{   // Q2 LICHEN on the ground (face 0): patchy, thin, thick, overgrown
+				double u = P.Hash(bx, bz, 7233);
+				qid = LichenQ + (u < 0.35 ? 0 : u < 0.65 ? 1 : u < 0.85 ? 2 : 3);
+			}
+			else if ((BushSubs.TryGetValue(sub, out var r) || BushBiomes.TryGetValue(biome, out r)) && P.Hash(bx >> 3, bz >> 3, 7234) < r.chance
+				&& P.Hash(bx, bz, 7235) < 0.15 && BushSoil(r.kinds[Math.Min(r.kinds.Length - 1, (int)Math.Floor(P.Hash(bx >> 3, bz >> 3, 7236) * r.kinds.Length))], top))
+			{   // Q3 BUSHES: an 8 x 8 patch of one kind; the leafy block (the season's stage is shown over it)
+				qid = BushQ + r.kinds[Math.Min(r.kinds.Length - 1, (int)Math.Floor(P.Hash(bx >> 3, bz >> 3, 7236) * r.kinds.Length))] * 4 + 1;
+			}
+			else if (Blocks.PlantsLikeGrass(top) && (sub is EarthPlan.Tallgrass or EarthPlan.Shortgrass or EarthPlan.Wildflowers
+				|| biome is EarthPlan.Plains or EarthPlan.Meadow or EarthPlan.Savanna) && P.Hash(bx, bz, 7237) < 0.012)
+				qid = MilkweedQ;   // Q4 MILKWEED
+			else return false;
+		}
+		return TreeKind(bx, bz, out _) == null;
 	}
 
 	// lakes and rivers freeze over where the summer stays this cold (degrees: the warmest month, Temp + Swing)

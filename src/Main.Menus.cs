@@ -85,7 +85,7 @@ public partial class Main
 		{   // testing: a throwaway world that isn't in your list and never saves
 			tempWorld = true;
 			if (HasArg("--earth"))   // (test: an Earthlike world: gen 4, land 9, 640 tall, --size= 1024 or 2048)
-				current = new Worlds.Info { Id = "test", Name = "Test world", Seed = sa != null ? Worlds.SeedFrom(sa[7..]) : Random.Shared.Next(), Gen = 4, H = 640, S = ArgInt("--size=", 2048) == 1024 ? 1024 : 2048, B = 1, Land = 9, Mode = HasArg("--survival") ? "survival" : "creative" };
+				current = new Worlds.Info { Id = "test", Name = "Test world", Seed = sa != null ? Worlds.SeedFrom(sa[7..]) : Random.Shared.Next(), Gen = 4, H = 640, S = ArgInt("--size=", 2048) == 1024 ? 1024 : 2048, B = 1, Land = Math.Clamp(ArgInt("--land=", 9), 9, World.LandVersion), Mode = HasArg("--survival") ? "survival" : "creative" };
 			else
 			current = new Worlds.Info { Id = "test", Name = "Test world", Seed = sa != null ? int.Parse(sa[7..]) : Random.Shared.Next(), Gen = HasArg("--biomes") ? 3 : 2, H = HasArg("--tall") || (World.TallWorlds && !HasArg("--short")) ? 640 : 192, S = HasArg("--small") ? 640 : ArgInt("--size=", 1280), B = ArgInt("--biomescale=", 100) / 100.0, Land = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--land=")) is { } la ? World.ValidLand(int.Parse(la[7..])) : HasArg("--oldland") ? 0 : World.NewLand, Mode = HasArg("--survival") ? "survival" : "creative" };
 			if (HasArg("--os")) { current.Os = true; current.OsSkip = Worlds.TidyChunks((OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--osskip=")) ?? "--osskip=")[9..].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse)); }   // (testing: an older world given the staircases)
@@ -449,6 +449,7 @@ public partial class Main
 			Grazed = world.Grazed.ToDictionary(k => k.Key, k => MathF.Round(k.Value)),
 			Grown = world.Grown.ToArray(),
 			Kilns = new(kilns.All),
+			Picked = world.Picked.IsEmpty ? null : world.PickedList(), SpreadFrom = world.SpreadFrom >= 0 ? world.SpreadFrom : null,   // (Beta 0.1.8.0)
 		};
 		try { if (!Worlds.WriteSave(current, s)) return false; unsaved = false; return true; }
 		catch (Exception e) { GD.PrintErr("Could not save the world: " + e.Message); return false; }
@@ -476,6 +477,9 @@ public partial class Main
 			if (s.Fert != null) foreach (var (i, n) in s.Fert) if (world.FertLeft.ContainsKey(i)) world.FertLeft[i] = Math.Max(1, n);
 			if (s.Grazed != null) foreach (var (i, left) in s.Grazed) if (i >= 0 && i < world.Blocks.Length && World.Regrows(world.Blocks[i])) world.Grazed[i] = Math.Max(0, left);
 			if (s.Grown != null) foreach (long i in s.Grown) if (world.Edits.ContainsKey(i)) world.Grown.Add(i);
+			if (s.Picked != null) for (int k = 0; k + 1 < s.Picked.Length; k += 2) world.Picked[s.Picked[k]] = s.Picked[k + 1];   // (Beta 0.1.8.0)
+			if (s.SpreadFrom is long sf && sf >= 0) world.SpreadFrom = sf;
+			world.RecountBuilds();   // (Beta 0.1.8.0: player blocks per column, Earthlike)
 			world.FarmLoaded(s.FarmMinutes);   // (Beta 0.1.6.5: Earthlike land not grown yet waits, then catches up)
 			pendingSave = s;
 		}

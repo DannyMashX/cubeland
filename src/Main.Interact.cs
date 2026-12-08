@@ -157,6 +157,9 @@ public partial class Main
 		if (h.Y <= 0) return;   // the bottom of the world can't be broken
 		int hb = h.Id;
 		if (world.WorkedOut(h.X, h.Y, h.Z)) { if (BreakWorkedOut(h)) return; hb = world.GetBlock(h.X, h.Y, h.Z); }   // (Beta 0.1.7.0)
+		if (Bushes.KindOf(hb) >= 0 && BreakBush(h, hb)) return;   // (Beta 0.1.8.0)
+		if (World.IsBed(hb)) { BreakBed(h, hb); return; }   // (Beta 0.1.8.0)
+		if (Blocks.Get(hb)?.Shape == "lichen") { BreakLichen(h, hb); return; }   // (Beta 0.1.8.0)
 		bool natural = Natural(h.X, h.Y, h.Z);   // (as the world grew it: nobody has put it down or changed it)
 		bool staged = StageBreakingOn && natural;   // (stage breaking: held back for now, see StageBreakingReady)
 		if (NeedTool(hb, staged)) return;
@@ -209,6 +212,72 @@ public partial class Main
 		Sound.I?.Break(seen);
 		WearTool(BreakWear(seen));
 		world.AddWinterMark(World.Idx(h.X, h.Y, h.Z), k, Cubeland.Weather.Minute(sky.Clock), true);
+		return true;
+	}
+	// (Beta 0.1.8.0) a berry bush broken (at once, like a flower): with a Hoe the bush itself (its leafy block); without, its berries if
+	// it's shown ripe (the same roll as picking), else nothing. Either way it's gone (its picked entry stays until it runs out)
+	bool BreakBush(Player.Hit h, int seen)
+	{
+		int raw = world.GetBlock(h.X, h.Y, h.Z), k = Bushes.KindOf(raw); if (k < 0) return false;
+		int cost = BreakWear(raw);
+		if (inv.Holding("hoe")) Collect(Bushes.Id(k, 1), h.X, h.Y, h.Z);
+		else if (seen == Bushes.Id(k, 3)) for (int n = World.BerryCount(k, rnd); n > 0; n--) Collect(World.BerryItem(k), h.X, h.Y, h.Z);
+		Sound.I?.Break(raw);
+		world.SetBlock(h.X, h.Y, h.Z, 0); world.DropTorchesAround(h.X, h.Y, h.Z, DropFor);
+		WearTool(cost);
+		return true;
+	}
+	// (Beta 0.1.8.0) a Mussel Bed broken (by hand, at once): a thick or crowded one gives Raw Mussels 1-3 and is left sparse (keeping
+	// its standing: SetBlock's rule); a sparse one breaks away with nothing and leaves Water
+	void BreakBed(Player.Hit h, int b)
+	{
+		int cost = BreakWear(b);
+		if (b > World.Bed0) { for (int n = 1 + rnd.Next(3); n > 0; n--) Collect(Blocks.B[b].Drop, h.X, h.Y, h.Z); world.SetBlock(h.X, h.Y, h.Z, World.Bed0); }
+		else world.SetBlock(h.X, h.Y, h.Z, Blocks.Water);
+		Sound.I?.Break(b);
+		WearTool(cost);
+	}
+	// (Beta 0.1.8.0) lichen broken (by hand, at once): the whole patch, giving stage + 1 Lichen
+	void BreakLichen(Player.Hit h, int b)
+	{
+		int cost = BreakWear(b);
+		for (int n = Blocks.B[b].Stage + 1; n > 0; n--) Collect(Blocks.LichenBlock, h.X, h.Y, h.Z);
+		Sound.I?.Break(b);
+		world.SetBlock(h.X, h.Y, h.Z, 0); world.DropTorchesAround(h.X, h.Y, h.Z, DropFor);
+		WearTool(cost);
+	}
+	// (Beta 0.1.8.0) Lichen used like a wall torch: on a face of a block lichen grows on (EarthCol.LichenGround, the block as stored),
+	// into the air space in front, its face from the side clicked (+y 0, -y 1, the -x side 2, +x 3, the -z side 4, +z 5: where the
+	// block it grows on is). On a lichen with the same face there (or aimed at a lichen itself): one stage more, up to overgrown.
+	// A space whose lichen is on another face takes nothing
+	void PlaceLichen(Player.Hit h)
+	{
+		if (h.Sub >= 0) return;
+		int raw = world.GetBlock(h.X, h.Y, h.Z);
+		if (Blocks.Get(raw) is { Shape: "lichen" } on) { if (on.Stage < 3) { world.SetBlock(h.X, h.Y, h.Z, raw + 1); Placed(Blocks.LichenBlock); } return; }
+		if (h.Nx == 0 && h.Ny == 0 && h.Nz == 0) return;
+		int f = h.Ny > 0 ? 0 : h.Ny < 0 ? 1 : h.Nx < 0 ? 2 : h.Nx > 0 ? 3 : h.Nz < 0 ? 4 : 5;
+		int bx = h.X + h.Nx, by = h.Y + h.Ny, bz = h.Z + h.Nz;
+		if (!World.Inside(bx, by, bz) || !EarthCol.LichenGround(raw)) return;
+		int there = world.GetBlock(bx, by, bz);
+		if (Blocks.Get(there) is { Shape: "lichen" } l)
+		{
+			if (l.Face == f && l.Stage < 3) { lastAim = new Player.Hit { X = bx, Y = by, Z = bz, Sub = -1, Id = there }; world.SetBlock(bx, by, bz, there + 1); Placed(Blocks.LichenBlock); }
+			return;
+		}
+		if (there != 0) return;
+		world.SetBlock(bx, by, bz, Blocks.LichenBlock + f * 4); Placed(Blocks.LichenBlock);
+	}
+	// (Beta 0.1.8.0) right-click a bush shown ripe (before eating): its berries (the picker's roll; none in creative), and it goes on
+	// the picked list (a friend tells the host, who tells everyone)
+	bool PickBush()
+	{
+		if (player.Raycast() is not { } h || h.Sub >= 0) return false;
+		int k = Bushes.KindOf(h.Id); if (k < 0 || h.Id != Bushes.Id(k, 3)) return false;
+		for (int n = World.BerryCount(k, rnd); n > 0; n--) Collect(World.BerryItem(k), h.X, h.Y, h.Z);
+		long i = World.Idx(h.X, h.Y, h.Z);
+		world.PickBush(i, world.BushDay); BushPicked(i, world.BushDay);
+		Sound.I?.Break(Bushes.Id(k, 1)); MobNoise(h.X, h.Y, h.Z);
 		return true;
 	}
 	// a ripe crop besides Grain (its harvest: data/numbers.json CROPS; Corn's top: as the bottom), or a Cantaloupe (its slices),
@@ -281,7 +350,7 @@ public partial class Main
 	void Place()
 	{
 		// holding food: eat it (survival); holding Fire Essence: it lifts the gloom
-		if (FeedCow() || FeedAnimalClick() || UseFireEssence() || Eat() || ThrowSnowball()) return;
+		if (PickBush() || FeedCow() || FeedAnimalClick() || UseFireEssence() || Eat() || ThrowSnowball()) return;   // (Beta 0.1.8.0: picking a ripe bush first)
 		if (player.Raycast() is not { } h) return;
 		// (Beta 0.1.7.0) worked-out snow (but more snow goes on it) or an icicle is in the way like empty space, at any depth
 		if (world.WorkedOut(h.X, h.Y, h.Z) && (Blocks.IsSnow(h.Id) && inv.Held != Blocks.Snow || h.Id == World.Icicle) && h.Y > 0)
@@ -328,6 +397,7 @@ public partial class Main
 			return;
 		}
 		if (Blocks.DoorFirst(id) > 0) { PlaceDoor(h, id); return; }   // a door: 2 blocks tall, facing you
+		if (Blocks.Get(id)?.Shape == "lichen") { PlaceLichen(h); return; }   // (Beta 0.1.8.0)
 		if (Blocks.IsItem(id) && Blocks.B[id].Places == 0) return;   // items that don't go down on the ground
 		int bx = h.X + h.Nx, by = h.Y + h.Ny, bz = h.Z + h.Nz;
 		if (Blocks.IsTorch(id))
@@ -381,6 +451,11 @@ public partial class Main
 			{   // (Beta 0.1.7.0) an icicle hangs from the block above it: one that holds snow and doesn't fall
 				int up = world.GetBlock(bx, by + 1, bz);
 				if (there != 0 || !World.HoldsSnow(up) || Falling.Falls.Contains(up)) return;
+				world.SetBlock(bx, by, bz, pid); Placed(pid); return;
+			}
+			if (Bushes.KindOf(pid) >= 0)
+			{   // (Beta 0.1.8.0) a berry bush: on the ground a land plant takes (Prickly Pear on Sand too), into air
+				if (by != h.Y + 1 || there != 0 || !EarthCol.BushSoil(Bushes.KindOf(pid), world.GetBlock(bx, by - 1, bz))) return;
 				world.SetBlock(bx, by, bz, pid); Placed(pid); return;
 			}
 			if (Blocks.B[pid].Shape == "plant")

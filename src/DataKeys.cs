@@ -16,7 +16,8 @@ public static class DataKeys
 	//  states that aren't the usual one after a #, in this order: layer (deep sets, 2-8), in (an ore in a rock: Earthlike's),
 	//  wall and count (torches), facing and lit (anything with a front), facing, half, hinge and open (a door as it stands,
 	//  always all four), level (water), flow and pace (river water: always both), stage (Grain and the other crops, always; then
-	//  top for Corn's upper block), top (any other two-tall plant's upper block), layers (snow, 2-7), axis (lying logs),
+	//  top for Corn's upper block), face then stage (a living block, Beta 0.1.8.0: lichen's face; bushes, lichen, Mussel Beds), top (any
+//  other two-tall plant's upper block), kind (a Butterfly Jar), layers (snow, 2-7), axis (lying logs),
 	//  look (Red Bricks' other looks), placed (a flat block whose drop is an item of the same name).
 	public static string KeyOf(int id)
 	{
@@ -42,7 +43,9 @@ public static class DataKeys
 		if (d.Flow >= 0) states.Add($"flow={d.Flow},pace={d.Pace}");
 		if (Blocks.IsCrop(id)) states.Add($"stage={Array.IndexOf(Blocks.GrainStages, id)}");
 		else if (d.Crop != null) { states.Add($"stage={d.Stage}"); if (d.Top) states.Add("top"); }   // (the other crops: their stage, always; Corn's upper block: top)
+		else if (d.Living != null) { if (d.Living == "lichen") states.Add($"face={d.Face}"); states.Add($"stage={d.Stage}"); }   // (Beta 0.1.8.0: a living block: lichen's face, then its stage)
 		else if (d.Top) states.Add("top");   // (a two-tall plant's upper block)
+		if (d.Kind != null && d.Living == null) states.Add($"kind={d.Kind}");   // (Beta 0.1.8.0: a Butterfly Jar's butterfly)
 		if (d.Shape == "snow" && d.Layers >= 2) states.Add($"layers={d.Layers}");
 		if (d.Axis > 0) states.Add($"axis={d.Axis}");
 		if (d.Look > 0) states.Add($"look={d.Look}");

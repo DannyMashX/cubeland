@@ -189,6 +189,13 @@ public partial class Main
 		}
 		applying = false;
 	}
+	// (Beta 0.1.8.0) a bush picked here: a friend tells the host; the host tells everyone
+	static Dictionary<string, object> PickedMsg(long i, long d) => new() { ["t"] = "picked", ["i"] = i, ["d"] = d };
+	void BushPicked(long i, long d)
+	{
+		if (hosting) foreach (var o in friends.Values) o.conn.Send(PickedMsg(i, d));
+		else if (netClient) hostConn?.Send(new Dictionary<string, object> { ["t"] = "pick", ["i"] = i });
+	}
 	// (Beta 0.1.7.0) a mark made here goes to everyone (the host's) or to the host (a friend's)
 	static Dictionary<string, object> WxMarkMsg(long i, int k, long m) => new() { ["t"] = "wxmark", ["i"] = i, ["k"] = (long)k, ["M"] = m };
 	void SendWxMark(long i, int k, long m)
@@ -273,6 +280,7 @@ public partial class Main
 			var wm = new Dictionary<string, object> { ["t"] = "welcome", ["id"] = conn.PeerId };
 			PutBlockList(wm, world.Edits, Idx8);
 			wm["wxmarks"] = world.WinterMarks().Select(m => (object)new List<object> { m.i, (long)m.k, m.m }).ToList();   // (Beta 0.1.7.0)
+			wm["picked"] = world.PickedList().Cast<object>().ToList();   // (Beta 0.1.8.0: the picked bushes, i, d, ...)
 			wm["pieces"] = pcs; wm["pg"] = World.GroupMul; wm["time"] = sky.TimeOfDay; wm["clock"] = sky.Clock; wm["x"] = player.Pos.X + 1; wm["y"] = player.Pos.Y; wm["z"] = player.Pos.Z; wm["yaw"] = player.Yaw;
 			if (Idx8) wm["i8"] = true;
 			conn.Send(wm);
@@ -296,6 +304,11 @@ public partial class Main
 			if (m != null && others.TryGetValue(conn.PeerId, out var o)) HitMob(m, new Vector3(o.X, o.Y, o.Z));
 		}
 		else if (t == "skip") { if (!Survival) sky.Clock += Nums.N.CLOCK.skip; }
+		else if (t == "pick")
+		{   // (Beta 0.1.8.0) a friend picked a bush: on the list here with today's day, and everyone told (the friend too)
+			long pi = (long)d.Db("i");
+			if (pi >= 0 && pi < world.Blocks.Length && Bushes.KindOf(world.Blocks[pi]) >= 0) { world.PickBush(pi, world.BushDay); foreach (var fo in friends.Values) fo.conn.Send(PickedMsg(pi, world.BushDay)); }
+		}
 		else if (t == "wxmark")
 		{   // (Beta 0.1.7.0) a friend dug weather snow, or broke worked-out ice or an icicle: the mark here, and passed on to the others
 			long wi = (long)d.Db("i"), wm = (long)d.Db("M"); int wk = d.I("k");
@@ -431,6 +444,7 @@ public partial class Main
 		if (t == "refuse") GiveUp(d.S("why"));
 		else if (t == "welcome") { if (ready) ApplyWelcome(d); else earlyWelcome = d; }
 		else if (t == "wxmark" && welcomed) world.AddWinterMark((long)d.Db("i"), d.I("k"), (long)d.Db("M"), false);   // (Beta 0.1.7.0)
+		else if (t == "picked" && welcomed) world.PickBush((long)d.Db("i"), (long)d.Db("d"));   // (Beta 0.1.8.0: a bush picked, by the host's word)
 		else if (t == "tick" && welcomed)
 		{
 			if (d.ContainsKey("clock")) sky.Clock = d.Db("clock"); else sky.TimeOfDay = d.F("time");   // (the host's clock; friends follow it)
@@ -583,6 +597,8 @@ public partial class Main
 		world.ApplyEdits(idxs, ids);
 		if (d.L("wxmarks") is { } wx)   // (Beta 0.1.7.0: the marks as they stand)
 			foreach (var o in wx) if (o is List<object> e && e.Count == 3) world.AddWinterMark((long)BinaryPack.Num(e[0]), (int)BinaryPack.Num(e[1]), (long)BinaryPack.Num(e[2]), false);
+		if (d.L("picked") is { } pk)   // (Beta 0.1.8.0: the host's picked bushes)
+			for (int k = 0; k + 1 < pk.Count; k += 2) world.PickBush((long)BinaryPack.Num(pk[k]), (long)BinaryPack.Num(pk[k + 1]));
 		var dirtyNow = new HashSet<int>();
 		foreach (long i in idxs) { var (x, y, z) = World.FromIdx(i); World.MarkDirty(x, y, z, dirtyNow); }
 		lock (dirty) foreach (int c in dirtyNow) dirty.Add(c);

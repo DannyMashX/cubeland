@@ -123,6 +123,7 @@ public partial class ChunkMesher
 		{
 			int id = W.See(x, y, z);   // (Beta 0.1.7.0: worked-out snow, ice and icicles drawn as the blocks they are)
 			if (id == 0) continue;
+			if (id >= Bushes.First && id <= Bushes.Last) W.BushSections[World.ChunkKey(cx, cy, cz)] = 1;   // (Beta 0.1.8.0: drawn again at the day's turn)
 			var b = Blocks.B[id];
 			if (b.Snowed > 0 && b.Shape is "torch" or "plant" or "flat")
 			{   // snow-logged: the torch, flower or rock (lying on top of the snow), then its layer of snow is drawn below like any snow
@@ -131,6 +132,7 @@ public partial class ChunkMesher
 			}
 			else if (b.Shape == "torch") { AddTorch(x, y, z, id, P, anyLight, sky); continue; }
 			if (b.Shape == "flat") { AddFlat(x, y, z, b, P, anyLight, sky); continue; }
+			if (b.Shape == "lichen") { AddLichen(x, y, z, b, P, anyLight, sky); continue; }   // (Beta 0.1.8.0)
 			if (b.Shape == "door")
 			{   // (a door swinging open or shut is drawn by Main while it swings)
 				if (!Swinging.ContainsKey(World.Idx(x, y, z)))
@@ -350,6 +352,22 @@ public partial class ChunkMesher
 			float dx = u - 0.5f, dz = v - 0.5f;
 			P.V(x + 0.5f + (dx * ca - dz * sa) * 2, y + lift + 0.02f, z + 0.5f + (dx * sa + dz * ca) * 2, Atlas.UV(tile, u, v), 1, light, s);
 		}
+		P.Quad(bas); P.Ind.Add(bas); P.Ind.Add(bas + 1); P.Ind.Add(bas + 2); P.Ind.Add(bas + 2); P.Ind.Add(bas + 1); P.Ind.Add(bas + 3);   // both sides
+	}
+	// (Beta 0.1.8.0) Lichen: its picture on the face of the block it grows on, 0.02 out into its own space, lined up with that face's
+	// own picture (the cube face's corners and UVs), with that face's shade times the depth darkening (no corner shadows), seen
+	// from both sides; light and sky from its own space. Its face (0 floor, 1 ceiling, 2 +x, 3 -x, 4 +z, 5 -z) says where the block
+	// it grows on is. (The same as the web version)
+	static readonly int[] LichenFace = { 3, 2, 0, 1, 4, 5 };   // (the Faces entry of that block's face toward the lichen)
+	static readonly int[][] LichenHost = { new[] { 0, -1, 0 }, new[] { 0, 1, 0 }, new[] { 1, 0, 0 }, new[] { -1, 0, 0 }, new[] { 0, 0, 1 }, new[] { 0, 0, -1 } };
+	void AddLichen(int x, int y, int z, BlockDef b, Part P, bool anyLight, Dictionary<long, float> sky)
+	{
+		var f = Faces[LichenFace[b.Face]]; var h = LichenHost[b.Face];
+		float light = anyLight ? World.LightCurve(W.LightAt(x, y, z)) : 0, s = W.SkyExposure(x, y, z, sky);
+		float shade = f.Shade * (0.75f + 0.25f * Math.Min(1, y / 20f));   // (the depth darkening, as a cube face at its own height)
+		int tile = b.T[0], bas = P.Pos.Count;
+		foreach (var c in f.C)
+			P.V(x + h[0] + c[0] + f.Dir[0] * 0.02f, y + h[1] + c[1] + f.Dir[1] * 0.02f, z + h[2] + c[2] + f.Dir[2] * 0.02f, Atlas.UV(tile, c[3], c[4]), shade, light, s);
 		P.Quad(bas); P.Ind.Add(bas); P.Ind.Add(bas + 1); P.Ind.Add(bas + 2); P.Ind.Add(bas + 2); P.Ind.Add(bas + 1); P.Ind.Add(bas + 3);   // both sides
 	}
 	// the Cutter's saw blade: the top half of the cutter_saw picture, standing up across the middle of the block above its half-tall base,

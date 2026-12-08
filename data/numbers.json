@@ -1,6 +1,7 @@
 {
   "_note": "Plain gameplay numbers, read by both editions (web: packed into textures.js by build-textures.ps1; desktop: res://data/numbers.json). Names are the web version's constant names. Materials: crude, stone, copper, iron, bronite, rosium, steel (tools); leather, copper, iron, bronite, rosium, steel (gear, in this order).",
   "_notes": {
+    "HIDDEN_STEPS": "(Beta 0.1.8.0) the update's steps still to come, by name (herds, seas, butterflies, weathering; the hunters add no rows): blocks.json rows with one of these steps are hidden until it. Each step release takes its own name out; 0.1.8.0 leaves it empty",
     "STACK_MAX": "the most of one thing a slot holds (tools, armor, packs and belts: always 1)",
     "SMELT_TIME": "seconds a Kiln or Foundry takes to smelt one thing",
     "BURN_TIMES": "how long a torch stays lit, then smoldering, in seconds: [shortest, longest] each, picked at random between them",
@@ -26,6 +27,7 @@
     "SNOW": "snow on the ground (Beta 0.1.7.0; the same whole numbers in both editions; worked out, never saved): each weather cell's depth d in 1/unit of a layer, stepped each minute from the unforced weather: snow and blizzards add R/fallDiv; Tn >= meltAt melts (Tn - meltAt + 16)/meltDiv, plus R/rainDiv in rain; at most layers x unit; d is 0 after minute 0, any minute with Tn >= clearAt and the first minute of the cell's midsummer day. A column blends the 4 nearest cells and dithers with hash salt into layers (base); open spots get base + drift (drift[k-1] when the nearest higher column upwind is k blocks away), under leaves at most underLayers, on leaves at most leafLayers",
     "ICE": "freezing water and icicles (Beta 0.1.7.0; worked out, never saved): still water with air above freezes after the last minute with Tn < freezeBelow and opens after the last with Tn > openAbove (1/16 degree); icicles hang in eaves with snow above once the warmth has fallen through dripAt (short after 1, full after 2) since the last minute over meltAbove, where the eave's hash (salt) is noneBelow or more (of 1024)"
   },
+  "HIDDEN_STEPS": ["herds", "seas", "butterflies", "weathering"],
   "STACK_MAX": 64,
   "SMELT_TIME": 5,
   "BURN_TIMES": [[900, 1500], [300, 600]],

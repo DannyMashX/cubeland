@@ -839,7 +839,7 @@ public partial class Main
 						{
 							m.Snuffing = 0;
 							var b = Blocks.B[world.GetBlock(sn.x, sn.y, sn.z)];
-							world.SetBlock(sn.x, sn.y, sn.z, Blocks.WithSnow(Blocks.TorchVariant(b.Wi, b.Count, b.Burn + 1), b.Snowed));
+							world.SetNatural(sn.x, sn.y, sn.z, Blocks.WithSnow(Blocks.TorchVariant(b.Wi, b.Count, b.Burn + 1), b.Snowed));
 						}
 					}
 					else { m.Walking = true; m.Snuffing = 0; }

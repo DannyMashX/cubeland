@@ -171,7 +171,7 @@ public partial class Main
 	// eaten grass: Dirt for now (a grassy soil: its bare soil), back to Grass (the grassy soil) in a few minutes (World.Grazed counts it down)
 	void Graze(int x, int y, int z)
 	{
-		world.SetBlock(x, y, z, BareOf(world.GetBlock(x, y, z)));
+		world.SetNatural(x, y, z, BareOf(world.GetBlock(x, y, z)));   // (a natural change keeps the block's standing: World.Natural.cs)
 		world.Grazed[World.Idx(x, y, z)] = World.RegrowMin + (float)rnd.NextDouble() * (World.RegrowMax - World.RegrowMin);
 		Sound.I?.Place(Blocks.Grass);
 	}

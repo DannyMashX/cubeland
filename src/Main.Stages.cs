@@ -147,6 +147,6 @@ public partial class Main
 	public static readonly bool TreeFellingOn = TreeFellingReady || Array.IndexOf(OS.GetCmdlineUserArgs(), "--treefell") >= 0;
 	// as the world grew it: nobody has put a block down there or changed it (a half-broken block is still natural)
 	// (a sapling's tree is natural too: it grew)
-	bool Natural(int x, int y, int z) { long i = World.Idx(x, y, z); return !world.Edits.ContainsKey(i) || world.Grown.Contains(i); }
+	bool Natural(int x, int y, int z) => world.IsNatural(x, y, z);   // (World.Natural.cs)
 	bool NaturalLog(int x, int y, int z) => y >= 0 && Blocks.IsLogBlock(world.GetBlock(x, y, z)) && Natural(x, y, z);
 }
